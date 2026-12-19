@@ -1,0 +1,176 @@
+// express.js — 程序化表演层：弹簧随动、姿态应用、残影拖尾、白闪叠加
+// 不改模型数据，全部靠规则 / 参数驱动，一套系统适配所有 AI 娘
+import * as THREE from "three";
+import { buildVoxelChibi } from "./chibi_voxel.js";
+
+export const JOINT_KEYS = [
+  "body", "torso", "head",
+  "armA", "armB", "forearmA", "forearmB",
+  "footA", "footB", "shinA", "shinB",
+  "tail", "hairback", "tailL", "tailR"
+];
+
+// 角色性格 / 物理参数：同一套骨架与动作，手感各不相同
+export const STYLES = {
+  deepseek: {
+    bounce: 1.0, squish: 1.0, weight: 1.0, energy: 1.08, spin: 1.0,
+    tailK: 55, tailD: 8.5, hairK: 42, hairD: 7.0,
+    ghost: 0x9fdcff,
+    words: { hit: ["啪!", "啪叽!", "BONK!", "啵!", "啪叽!"], heavy: ["转圈圈!", "啪叽!", "咕噜噜!", "大象风车!"], ko: ["飞咯!", "好耶!", "三连击!", "上太空咯!"] }
+  },
+  gemini_s: {
+    bounce: 1.16, squish: 1.12, weight: 0.86, energy: 1.26, spin: 1.22,
+    tailK: 46, tailD: 7.2, hairK: 34, hairD: 6.4,
+    ghost: 0xffb3e6,
+    words: { hit: ["啪!", "哎呀!", "啵!", "BONK!"], heavy: ["咕噜噜!", "转圈圈!"], ko: ["呀啊!", "飞咯!", "救命呀!"] }
+  },
+  sol: {
+    bounce: 0.9, squish: 0.88, weight: 1.14, energy: 0.9, spin: 0.85,
+    tailK: 48, tailD: 7.8, hairK: 32, hairD: 6.2,
+    ghost: 0xa9f2cd,
+    words: { hit: ["啪!", "唔!", "BONK!", "啵!"], heavy: ["啪叽!", "咕噜噜!"], ko: ["呜哇!", "飞咯!", "转晕了…"] }
+  }
+};
+
+// ---------- 弹簧（半隐式积分 + 子步） ----------
+export class Spring {
+  constructor(k, d, x0) {
+    this.k = k; this.d = d; this.x = x0 || 0; this.v = 0;
+  }
+  step(target, dt) {
+    if (dt <= 0) return this.x;
+    const steps = Math.max(1, Math.min(8, Math.ceil(dt / 0.007)));
+    const h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      this.v += (-this.k * (this.x - target) - this.d * this.v) * h;
+      this.x += this.v * h;
+    }
+    // 防止极端帧跌爆炸
+    if (this.x > 3) this.x = 3;
+    if (this.x < -3) this.x = -3;
+    return this.x;
+  }
+  impulse(v) { this.v += v; }
+  reset(x) { this.x = x || 0; this.v = 0; }
+}
+
+// ---------- 姿态对象 ----------
+export function defaultPose() {
+  return {
+    px: 0, py: 0, pz: 0,
+    yaw: 0, tiltX: 0, tiltZ: 0,
+    rigY: 0, sx: 1, sy: 1, sz: 1, face: "open",
+    body: [0, 0, 0], torso: [0, 0, 0], head: [0, 0, 0],
+    armA: [0, 0, 0], armB: [0, 0, 0], forearmA: [0, 0, 0], forearmB: [0, 0, 0],
+    footA: [0, 0, 0], footB: [0, 0, 0], shinA: [0, 0, 0], shinB: [0, 0, 0],
+    tail: [0, 0, 0], hairback: [0, 0, 0], tailL: [0, 0, 0], tailR: [0, 0, 0]
+  };
+}
+
+export function applyPose(ch, p) {
+  ch.root.position.set(p.px || 0, p.py || 0, p.pz || 0);
+  if (ch.tilt) ch.tilt.rotation.set(p.tiltX || 0, 0, p.tiltZ || 0);
+  if (ch.yaw) ch.yaw.rotation.y = p.yaw || 0;
+  ch.rig.position.y = p.rigY || 0;
+  ch.rig.scale.set(p.sx, p.sy, p.sz);
+  for (let i = 0; i < JOINT_KEYS.length; i++) {
+    const k = JOINT_KEYS[i];
+    const g = ch[k];
+    if (!g) continue;
+    const r = p[k];
+    if (r) g.rotation.set(r[0] || 0, r[1] || 0, r[2] || 0);
+    else g.rotation.set(0, 0, 0);
+  }
+  if (ch._face !== p.face) {
+    ch._face = p.face;
+    ch.setFace(p.face);
+  }
+}
+
+function snapshotPose(p) {
+  const s = Object.assign({}, p);
+  for (let i = 0; i < JOINT_KEYS.length; i++) {
+    const k = JOINT_KEYS[i];
+    if (p[k]) s[k] = [p[k][0] || 0, p[k][1] || 0, p[k][2] || 0];
+  }
+  return s;
+}
+
+// ---------- 残影克隆：复用同一构建器与模型数据，材质换成半透明纯色 ----------
+function tintClone(ch, colorHex) {
+  const clone = buildVoxelChibi({ model: ch.modelKey, voxel: ch.baseVoxel, shadow: false });
+  const mats = [];
+  clone.root.traverse(function (o) {
+    if (o.isMesh) {
+      const m = new THREE.MeshBasicMaterial({
+        color: colorHex, transparent: true, opacity: 0, depthWrite: false
+      });
+      o.material = m;
+      o.castShadow = false;
+      o.receiveShadow = false;
+      o.renderOrder = 6;
+      mats.push(m);
+    }
+  });
+  clone.root.visible = false;
+  return { ch: clone, mats };
+}
+
+export function createGhostPool(ch, colorHex, scene, count) {
+  count = count || 3;
+  const items = [];
+  for (let i = 0; i < count; i++) {
+    const g = tintClone(ch, colorHex);
+    scene.add(g.ch.root);
+    items.push({ clone: g, life: 0, max: 0.24, pose: null });
+  }
+  let cursor = 0;
+  return {
+    push: function (pose) {
+      let target = null;
+      for (let i = 0; i < items.length; i++) { if (items[i].life <= 0) { target = items[i]; break; } }
+      if (!target) target = items[cursor++ % items.length];
+      target.pose = snapshotPose(pose);
+      target.max = 0.24;
+      target.life = target.max;
+      target.clone.ch.root.visible = true;
+      applyPose(target.clone.ch, target.pose);
+      for (let i = 0; i < target.clone.mats.length; i++) target.clone.mats[i].opacity = 0.32;
+    },
+    update: function (dt) {
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (it.life <= 0) continue;
+        it.life -= dt;
+        if (it.life <= 0) { it.clone.ch.root.visible = false; continue; }
+        const k = it.life / it.max;
+        const op = 0.34 * k * k;
+        for (let j = 0; j < it.clone.mats.length; j++) it.clone.mats[j].opacity = op;
+      }
+    },
+    clear: function () {
+      for (let i = 0; i < items.length; i++) {
+        items[i].life = 0;
+        items[i].clone.ch.root.visible = false;
+      }
+    }
+  };
+}
+
+// ---------- 受击白闪：全身纯白叠加层 ----------
+export function createFlashOverlay(ch, scene) {
+  const g = tintClone(ch, 0xffffff);
+  for (let i = 0; i < g.mats.length; i++) g.mats[i].renderOrder = 7;
+  scene.add(g.ch.root);
+  return {
+    show: function (pose, strength) {
+      applyPose(g.ch, pose);
+      g.ch.root.visible = true;
+      const op = Math.min(0.92, strength);
+      for (let i = 0; i < g.mats.length; i++) g.mats[i].opacity = op;
+    },
+    hide: function () {
+      g.ch.root.visible = false;
+    }
+  };
+}

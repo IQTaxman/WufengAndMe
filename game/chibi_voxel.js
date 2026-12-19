@@ -1,6 +1,7 @@
 // 体素 AI 娘小人：模型来自喵佬 meow-ai-arena / soccer-train 的 voxchars/*.py
 // 由 tools/export_soccer_models.py 导出成 models_data.js
 // 渲染规则照搬 soccer-train：只画暴露面、面漆、薄贴片、向外推开的反壳描边、顶点色
+// v0.2 起在构建时按体素高度自动拆分肘 / 膝 / 腰关节，供程序化表演系统驱动
 import * as THREE from "three";
 import { MODELS } from "./models_data.js";
 
@@ -19,8 +20,6 @@ const QUAD = [
   [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]],
   [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]]
 ];
-const HEAD_KIDS = { hairback: 1, tailL: 1, tailR: 1, face_open: 1, face_tight: 1, face_happy: 1, face_fierce: 1 };
-const BODY_KIDS = { armA: 1, armB: 1, tail: 1, head: 1 };
 
 const MAT_VOX = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 });
 const MAT_OUTLINE = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide });
@@ -127,51 +126,129 @@ function buildPartGeometry(pd, voxelW) {
   return { vox: geo(pos, nor, col), outline: geo(oPos, oNor, oCol) };
 }
 
+// ---------- 自动拆关节的工具 ----------
+function zRange(pd) {
+  let mn = Infinity, mx = -Infinity;
+  pd.voxels.forEach(function (v) { if (v[2] < mn) mn = v[2]; if (v[2] > mx) mx = v[2]; });
+  return [mn, mx];
+}
+function calcCut(zr, frac) {
+  const len = zr[1] - zr[0] + 1;
+  let cut = zr[0] + Math.round(len * frac);
+  cut = Math.max(zr[0] + 1, Math.min(zr[1], cut));
+  return cut;
+}
+// 取某一高度以上 / 以下的体素子集，pivot 换成关节位置
+function subPart(pd, zCut, high, pivotZ) {
+  const pred = high ? function (z) { return z >= zCut; } : function (z) { return z < zCut; };
+  return {
+    pivot: [pd.pivot[0], pd.pivot[1], pivotZ],
+    outline: pd.outline,
+    voxels: pd.voxels.filter(function (v) { return pred(v[2]); }),
+    paint: pd.paint.filter(function (p) { return pred(p[2]); }),
+    slabs: pd.slabs.filter(function (s) { return pred((s[4] + s[5]) * 0.5); })
+  };
+}
+
 export function buildVoxelChibi(cfg) {
-  const model = MODELS[cfg.model] || MODELS.deepseek;
-  const voxelW = (cfg.voxel || VOX) * model.scale;
+  const modelKey = MODELS[cfg.model] ? cfg.model : "deepseek";
+  const model = MODELS[modelKey];
+  const baseVoxel = cfg.voxel || VOX;
+  const voxelW = baseVoxel * model.scale;
 
   const root = new THREE.Group();
-  const rig = new THREE.Group();
-  root.add(rig);
+  const tilt = new THREE.Group(); // 屏幕平面内的倾斜/翻滚
+  const yaw = new THREE.Group();  // 朝向与转圈
+  const rig = new THREE.Group();  // 挤压拉伸与上下起伏
+  root.add(tilt); tilt.add(yaw); yaw.add(rig);
 
-  const groups = {};
-  Object.keys(model.parts).forEach(function (nm) {
-    const pd = model.parts[nm];
+  function wp(p) { return new THREE.Vector3(p[0] * voxelW, p[2] * voxelW, -p[1] * voxelW); }
+  function meshGroup(pd) {
     const grp = new THREE.Group();
     const g = buildPartGeometry(pd, voxelW);
     if (g.vox) {
       const m = new THREE.Mesh(g.vox, MAT_VOX);
-      m.castShadow = true; m.receiveShadow = true;
+      m.castShadow = cfg.shadow !== false; m.receiveShadow = true;
       grp.add(m);
     }
-    if (g.outline) {
-      const om = new THREE.Mesh(g.outline, MAT_OUTLINE);
-      grp.add(om);
-    }
-    groups[nm] = grp;
-  });
-  groups.body.position.set(model.parts.body.pivot[0] * voxelW, model.parts.body.pivot[2] * voxelW, -model.parts.body.pivot[1] * voxelW);
+    if (g.outline) grp.add(new THREE.Mesh(g.outline, MAT_OUTLINE));
+    return grp;
+  }
 
-  Object.keys(model.parts).forEach(function (nm) {
-    const pd = model.parts[nm];
-    const grp = groups[nm];
-    let parentGrp = rig, parPivot = [0, 0, 0];
-    if (HEAD_KIDS[nm]) {
-      parentGrp = groups.head; parPivot = model.parts.head.pivot;
-    } else if (BODY_KIDS[nm]) {
-      parentGrp = groups.body; parPivot = model.parts.body.pivot;
-    }
-    if (nm === "body") {
-      rig.add(grp);
-      return;
-    }
-    grp.position.set(
-      (pd.pivot[0] - parPivot[0]) * voxelW,
-      (pd.pivot[2] - parPivot[2]) * voxelW,
-      -(pd.pivot[1] - parPivot[1]) * voxelW
-    );
-    parentGrp.add(grp);
+  const P = model.parts;
+  const groups = {};
+
+  // ---------- 下半身（裙摆等）+ 上半身（腰关节） ----------
+  const bodyP = P.body.pivot;
+  const bz = zRange(P.body);
+  const cutWaist = calcCut(bz, 0.5);
+  const bodyGrp = meshGroup(subPart(P.body, cutWaist, false, bodyP[2]));
+  bodyGrp.position.copy(wp(bodyP));
+  rig.add(bodyGrp);
+  groups.body = bodyGrp;
+
+  const torsoPivot = [bodyP[0], bodyP[1], cutWaist];
+  const torsoGrp = meshGroup(subPart(P.body, cutWaist, true, cutWaist));
+  torsoGrp.position.copy(wp(torsoPivot).sub(wp(bodyP)));
+  bodyGrp.add(torsoGrp);
+  groups.torso = torsoGrp;
+
+  // ---------- 手臂：肩关节 + 肘关节 ----------
+  ["armA", "armB"].forEach(function (nm) {
+    const pd = P[nm]; if (!pd) return;
+    const zr = zRange(pd);
+    const cut = calcCut(zr, 0.6);
+    const ap = pd.pivot;
+    const upper = meshGroup(subPart(pd, cut, false, ap[2]));
+    upper.position.copy(wp(ap).sub(wp(torsoPivot)));
+    torsoGrp.add(upper);
+    const elbowPivot = [ap[0], ap[1], cut];
+    const fore = meshGroup(subPart(pd, cut, true, cut));
+    fore.position.copy(wp(elbowPivot).sub(wp(ap)));
+    upper.add(fore);
+    groups[nm] = upper;
+    groups[nm === "armA" ? "forearmA" : "forearmB"] = fore;
+  });
+
+  // ---------- 腿：髋关节 + 膝关节 ----------
+  ["footA", "footB"].forEach(function (nm) {
+    const pd = P[nm]; if (!pd) return;
+    const zr = zRange(pd);
+    const cut = calcCut(zr, 0.6);
+    const hp = pd.pivot;
+    const upper = meshGroup(subPart(pd, cut, false, hp[2]));
+    upper.position.copy(wp(hp));
+    rig.add(upper);
+    const kneePivot = [hp[0], hp[1], cut];
+    const shin = meshGroup(subPart(pd, cut, true, cut));
+    shin.position.copy(wp(kneePivot).sub(wp(hp)));
+    upper.add(shin);
+    groups[nm] = upper;
+    groups[nm === "footA" ? "shinA" : "shinB"] = shin;
+  });
+
+  // ---------- 头 ----------
+  const headP = P.head.pivot;
+  const headGrp = meshGroup(P.head);
+  headGrp.position.copy(wp(headP).sub(wp(torsoPivot)));
+  torsoGrp.add(headGrp);
+  groups.head = headGrp;
+
+  // ---------- 尾巴（挂在下半身） ----------
+  if (P.tail) {
+    const tailGrp = meshGroup(P.tail);
+    tailGrp.position.copy(wp(P.tail.pivot).sub(wp(bodyP)));
+    bodyGrp.add(tailGrp);
+    groups.tail = tailGrp;
+  }
+
+  // ---------- 头挂件：后发、双马尾、表情贴片 ----------
+  ["hairback", "tailL", "tailR", "face_open", "face_tight", "face_happy", "face_fierce"].forEach(function (nm) {
+    const pd = P[nm]; if (!pd) return;
+    const grp = meshGroup(pd);
+    grp.position.copy(wp(pd.pivot).sub(wp(headP)));
+    headGrp.add(grp);
+    groups[nm] = grp;
   });
 
   const faceNames = ["open", "tight", "happy", "fierce"];
@@ -190,13 +267,19 @@ export function buildVoxelChibi(cfg) {
   const height = (maxZ + 1) * voxelW;
 
   return {
-    root, rig, model, voxelW, height,
+    root, tilt, yaw, rig, model, modelKey, baseVoxel, voxelW, height,
+    color: model.color,
     body: groups.body || null,
+    torso: groups.torso || null,
     head: groups.head || null,
     armA: groups.armA || null,
     armB: groups.armB || null,
+    forearmA: groups.forearmA || null,
+    forearmB: groups.forearmB || null,
     footA: groups.footA || null,
     footB: groups.footB || null,
+    shinA: groups.shinA || null,
+    shinB: groups.shinB || null,
     tail: groups.tail || null,
     hairback: groups.hairback || null,
     backHair: groups.hairback || null,

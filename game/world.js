@@ -58,10 +58,10 @@ export function createWorld(mount) {
   const sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
   sun.position.set(2.2, 4.4, 3.2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
-  sun.shadow.camera.left = -4; sun.shadow.camera.right = 4;
-  sun.shadow.camera.top = 4; sun.shadow.camera.bottom = -2.5;
-  sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 16;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -21; sun.shadow.camera.right = 21;
+  sun.shadow.camera.top = 21; sun.shadow.camera.bottom = -21;
+  sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 30;
   sun.shadow.bias = -0.0008;
   sun.shadow.radius = 3;
   scene.add(sun);
@@ -70,19 +70,23 @@ export function createWorld(mount) {
   scene.add(rim);
 
   // ---------- 体素场景（静态方块全部收进一个 InstancedMesh） ----------
+  // 公园区静态布景总组（标题页戈壁卷轴时先隐藏）
+  const parkGroup = new THREE.Group();
+  scene.add(parkGroup);
   const B = []; // [x, y, z, sx, sy, sz, color]
   function put(x, y, z, sx, sy, sz, c) { B.push([x, y, z, sx, sy, sz, c]); }
 
   // 草坪底座（好让远处地平线不露馅）
   const turfMat = new THREE.MeshStandardMaterial({ color: 0xa9e3bf, roughness: 0.92, metalness: 0 });
-  const base = new THREE.Mesh(new THREE.BoxGeometry(26, 0.56, 16), turfMat);
-  base.position.set(0, -0.28, -4.6);
+  // 整张地图的地基底座：戈壁（左）→ 公园门口（中）→ 儿童公园（右）连成一片
+  const base = new THREE.Mesh(new THREE.BoxGeometry(46, 0.56, 16), turfMat);
+  base.position.set(-8, -0.28, -4.0);
   base.receiveShadow = true;
-  scene.add(base);
+  parkGroup.add(base);
 
   // 体素草皮：0.5 米一格、微弱明暗变化
   const turfCols = [0xb4e9c8, 0xaee5c2, 0xa9e0bc, 0xb0e7c5, 0xa6dcb9];
-  for (let ix = -12; ix <= 12; ix++) {
+  for (let ix = -6; ix <= 12; ix++) {
     for (let iz = -12; iz <= 4; iz++) {
       const c = turfCols[((ix * 73 + iz * 131 + 700) % 5 + 5) % 5];
       put(ix * 0.5, 0.015, iz * 0.5 - 0.08, 0.49, 0.03, 0.49, c);
@@ -214,11 +218,11 @@ export function createWorld(mount) {
   })(2.4, 1.35);
 
   const voxMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0 });
-  scene.add(makeBatch(B, voxMat, true, true));
+  parkGroup.add(makeBatch(B, voxMat, true, true));
 
   // 路灯灯头（自发光）
   const bulbMat = new THREE.MeshStandardMaterial({ color: 0xfff3b0, emissive: 0xffe08a, emissiveIntensity: 1.1, roughness: 0.4 });
-  scene.add(makeBatch(glowBulbs, bulbMat, false, false));
+  parkGroup.add(makeBatch(glowBulbs, bulbMat, false, false));
 
   // 方块云
   const C = [];
@@ -231,14 +235,36 @@ export function createWorld(mount) {
   cloud(-1.85, 2.45, -5.4, 1.25);
   cloud(0.35, 2.72, -6.0, 1.1);
   cloud(2.15, 2.38, -5.2, 1.0);
-  scene.add(makeBatch(C, new THREE.MeshBasicMaterial({ color: 0xffffff }), false, false));
+  parkGroup.add(makeBatch(C, new THREE.MeshBasicMaterial({ color: 0xffffff }), false, false));
 
   // 柔和光斑
   const G = [];
   [[-2.1, 1.55, -1.7], [-0.9, 1.85, -2.3], [0.8, 1.65, -1.9], [1.9, 1.95, -2.5], [-1.5, 2.05, -2.9], [2.5, 1.5, -2.0]].forEach(function (p) {
     G.push([p[0], p[1], p[2], 0.04, 0.04, 0.04, 0xfff6c9]);
   });
-  scene.add(makeBatch(G, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }), false, false));
+  parkGroup.add(makeBatch(G, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }), false, false));
+
+  // ---------- 可击碎木箱（独立 Mesh，可被攻击 / 击飞的 AI 娘撞碎，过几秒重生） ----------
+  const crateMatA = new THREE.MeshStandardMaterial({ color: 0xe6bd8f, roughness: 0.86, metalness: 0 });
+  const crateMatB = new THREE.MeshStandardMaterial({ color: 0xd4a878, roughness: 0.86, metalness: 0 });
+  const crates = [];
+  function makeCrate(x, z, s) {
+    const g = new THREE.Group();
+    const box = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), crateMatA);
+    box.castShadow = true; box.receiveShadow = true;
+    g.add(box);
+    const b1 = new THREE.Mesh(new THREE.BoxGeometry(s * 1.03, s * 0.2, s * 1.03), crateMatB);
+    g.add(b1);
+    const b2 = new THREE.Mesh(new THREE.BoxGeometry(s * 1.03, s * 0.2, s * 1.03), crateMatB);
+    b2.rotation.z = Math.PI / 2;
+    g.add(b2);
+    g.position.set(x, 0.08 + s / 2, z);
+    scene.add(g);
+    return { grp: g, x: x, z: z, s: s, baseY: 0.08 + s / 2, alive: true, respawn: 0, popT: -1 };
+  }
+  makeCrate(2.32, 0.52, 0.34);
+  makeCrate(2.02, 0.6, 0.24);
+  makeCrate(-2.38, 0.56, 0.3);
 
   // ---------- 粒子特效池（方块粒子，单位：米） ----------
   const fx = { stars: [], bubbles: [], rings: [] };
@@ -249,7 +275,9 @@ export function createWorld(mount) {
     yellow: new THREE.MeshStandardMaterial({ color: 0xffd84d, emissive: 0x6b5200, roughness: 0.5 }),
     pink: new THREE.MeshStandardMaterial({ color: 0xff8fb8, emissive: 0x6b1f3a, roughness: 0.5 }),
     sky: new THREE.MeshStandardMaterial({ color: 0x7fd3ff, emissive: 0x1a4a6b, roughness: 0.5 }),
-    white: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x555555, roughness: 0.5 })
+    white: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x555555, roughness: 0.5 }),
+    wood: new THREE.MeshStandardMaterial({ color: 0xe2b98c, roughness: 0.86 }),
+    dust: new THREE.MeshStandardMaterial({ color: 0xf6fbf2, roughness: 1 })
   };
   const starKeys = ["yellow", "pink", "sky", "white"];
 
@@ -257,7 +285,7 @@ export function createWorld(mount) {
     opts = opts || {};
     let p = fx.stars.find(function (s) { return !s.alive; });
     if (!p) {
-      if (fx.stars.length >= 40) return;
+      if (fx.stars.length >= 90) return;
       const m = new THREE.Mesh(starGeo, starMats.yellow);
       m.castShadow = false;
       scene.add(m);
@@ -270,11 +298,37 @@ export function createWorld(mount) {
     p.mesh.position.set(x, y, z);
     p.mesh.rotation.set(Math.random() * 3, Math.random() * 3, 0);
     const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
-    const sp = 0.95 + Math.random() * 1.25;
-    p.vx = Math.cos(a) * sp; p.vy = -Math.sin(a) * sp * 0.9 + 0.55; p.vz = (Math.random() - 0.5) * 0.5;
-    p.life = p.max = 0.5 + Math.random() * 0.3;
+    const sp = opts.speed != null ? opts.speed * (0.75 + Math.random() * 0.6) : (0.95 + Math.random() * 1.25);
+    p.vx = Math.cos(a) * sp; p.vy = -Math.sin(a) * sp * 0.9 + (opts.up != null ? opts.up : 0.55); p.vz = (Math.random() - 0.5) * (opts.vz != null ? opts.vz : 0.5);
+    p.grav = opts.grav != null ? opts.grav : 3.0;
+    p.life = p.max = opts.life != null ? opts.life * (0.85 + Math.random() * 0.3) : (0.5 + Math.random() * 0.3);
     p.rotX = (Math.random() - 0.5) * 10; p.rotY = (Math.random() - 0.5) * 10;
-    p.scale = 0.8 + Math.random() * 0.7;
+    p.scale = (opts.size || 1) * (0.8 + Math.random() * 0.7);
+  }
+  function spawnDebris(x, y, z, kind, n) {
+    for (let i = 0; i < n; i++) {
+      if (kind === "wood") {
+        spawnStar(x, y, z, { color: "wood", size: 1.6 + Math.random() * 1.0, speed: 1.0 + Math.random() * 0.5, up: 0.75 + Math.random() * 0.85, vz: 0.9, grav: 5.6, life: 0.5 + Math.random() * 0.3 });
+      } else if (kind === "dust") {
+        spawnStar(x, y, z, { color: "dust", size: 0.6 + Math.random() * 0.5, speed: 0.28 + Math.random() * 0.3, up: 0.22 + Math.random() * 0.28, vz: 0.35, grav: 0.7, life: 0.32 + Math.random() * 0.24 });
+      } else {
+        spawnStar(x, y, z, { color: "white", size: 1.0 + Math.random() * 0.6, speed: 0.7 + Math.random() * 0.6, up: 0.4 + Math.random() * 0.5, vz: 0.5, grav: 2.4, life: 0.45 + Math.random() * 0.3 });
+      }
+    }
+  }
+  function hitCrates(xm, radius, dir, power) {
+    let hits = 0;
+    for (let i = 0; i < crates.length; i++) {
+      const c = crates[i];
+      if (!c.alive) continue;
+      if (Math.abs(c.x + (dir || 0) * 0.06 - xm) > radius) continue;
+      c.alive = false; c.respawn = 4.2; c.grp.visible = false;
+      spawnDebris(c.x, c.baseY + 0.05, c.z, "wood", 11);
+      spawnDebris(c.x, 0.12, c.z, "dust", 8);
+      spawnRing(c.x, 0.1, c.z, 0xf2d6a6, { scale: 0.85, life: 0.32 });
+      hits++;
+    }
+    return hits;
   }
   function spawnBubble(x, y, z, r) {
     let p = fx.bubbles.find(function (s) { return !s.alive; });
@@ -295,10 +349,11 @@ export function createWorld(mount) {
     p.life = p.max = 0.9 + Math.random() * 0.4;
     p.scale = (r || 0.045) + Math.random() * 0.04;
   }
-  function spawnRing(x, y, z, color) {
+  function spawnRing(x, y, z, color, opts) {
+    opts = opts || {};
     let p = fx.rings.find(function (s) { return !s.alive; });
     if (!p) {
-      if (fx.rings.length >= 6) return;
+      if (fx.rings.length >= 8) return;
       const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }));
       scene.add(m);
       p = { mesh: m };
@@ -309,14 +364,15 @@ export function createWorld(mount) {
     p.mesh.material.color.set(color || 0xffffff);
     p.mesh.position.set(x, y, z);
     p.mesh.rotation.set(Math.PI / 2, 0, 0);
-    p.life = p.max = 0.34;
+    p.baseScale = opts.scale || 1;
+    p.life = p.max = opts.life || 0.34;
   }
   function updateFx(dt) {
     fx.stars.forEach(function (p) {
       if (!p.alive) return;
       p.life -= dt;
       if (p.life <= 0) { p.alive = false; p.mesh.visible = false; return; }
-      p.vy -= 3.0 * dt;
+      p.vy -= (p.grav != null ? p.grav : 3.0) * dt;
       p.mesh.position.x += p.vx * dt;
       p.mesh.position.y += p.vy * dt;
       p.mesh.position.z += p.vz * dt;
@@ -325,6 +381,25 @@ export function createWorld(mount) {
       const k = Math.max(0.05, p.life / p.max);
       p.mesh.scale.setScalar(p.scale * (0.5 + k * 0.7));
     });
+    // 木箱重生
+    for (let i = 0; i < crates.length; i++) {
+      const c = crates[i];
+      if (!c.alive) {
+        c.respawn -= dt;
+        if (c.respawn <= 0) {
+          c.alive = true; c.grp.visible = true; c.popT = 0;
+          c.grp.scale.setScalar(0.3);
+        }
+        continue;
+      }
+      if (c.popT >= 0) {
+        c.popT += dt;
+        const k = Math.min(1, c.popT / 0.26);
+        const e = 1 - Math.pow(1 - k, 3);
+        c.grp.scale.setScalar(0.3 + e * 0.7 + Math.sin(k * Math.PI) * 0.14);
+        if (k >= 1) { c.popT = -1; c.grp.scale.setScalar(1); }
+      }
+    }
     fx.bubbles.forEach(function (p) {
       if (!p.alive) return;
       p.life -= dt;
@@ -341,7 +416,7 @@ export function createWorld(mount) {
       p.life -= dt;
       if (p.life <= 0) { p.alive = false; p.mesh.visible = false; return; }
       const k = p.life / p.max;
-      p.mesh.scale.setScalar(0.12 + (1 - k) * 0.72);
+      p.mesh.scale.setScalar((0.12 + (1 - k) * 0.72) * (p.baseScale || 1));
       p.mesh.material.opacity = k * 0.65;
     });
   }
@@ -365,7 +440,7 @@ export function createWorld(mount) {
   }
 
   return {
-    scene, camera, renderer, resize, project,
-    fx: { spawnStar, spawnBubble, spawnRing, update: updateFx }
+    scene, camera, renderer, resize, project, parkGroup,
+    fx: { spawnStar, spawnDebris, spawnBubble, spawnRing, hitCrates, update: updateFx }
   };
 }
