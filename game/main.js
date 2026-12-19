@@ -10,7 +10,7 @@ import { buildPark1B, createWheelchair } from "./scene1_1b_stage.js";
 import { STREET2A, MILKTEA2A, buildStreet2A, createTraffic2A } from "./scene2a.js";
 import { STAGE2B, buildStage2B, createRoadster2, createProtestSign } from "./scene2b.js";
 import { STAGE3A, buildStage3A } from "./scene3a.js";
-import { STAGE3B, buildStage3B, ensureAstraModels, createCosmicSkyTexture, createMoonModel, createSolFireball, createTerraSpike, createStarBolt, createAstraAura, get3BUI } from "./scene3b.js";
+import { STAGE3B, buildStage3B, ensureAstraModels, createCosmicSkyTexture, createMoonModel, createSolFireball, createTerraSpike, createMeteor, createMeteorWarn, createAstraAura, get3BUI } from "./scene3b.js";
 import { createEnding } from "./ending.js";
 
 // 屏幕像素 ↔ 米：在 z=0 平面上 220 像素 = 1 米（fov 32°）
@@ -55,7 +55,8 @@ const STAGE_ENTER = {
   "3A": { x: STAGE3A.enterX, z: STAGE3A.enterZ },
   "3B": { x: STAGE3B.enterX, z: STAGE3B.enterZ }
 };
-const STAGE_TITLE = { "1B": "1B · 公园深处", "2A": "2A · 城市马路", "2B": "2B · Roadster 大街", "3A": "3A · 茶园对打", "3B": "3B · 星穹决战" };
+// 转场提示用画面地点名（不向玩家暴露 1A/2B 之类的关卡编号）
+const STAGE_TITLE = { "1B": "公园深处", "2A": "城市马路", "2B": "Roadster 大街", "3A": "茶园", "3B": "星穹舞台" };
 const PLAYER_R = 0.26;          // 碰撞半径（米）
 
 const stage = document.getElementById("stage");
@@ -150,9 +151,9 @@ function makeCastMember(cfg) {
   };
 }
 const gem = makeCastMember({
-  id: 0, model: "gemini", name: "Gemini · 1B Boss", kind: "boss", ai: "boss",
+  id: 0, model: "gemini", name: "Gemini · Boss", kind: "boss", ai: "boss",
   x: 7.75, z: 0.42, scale: 1.18, hp: 10, maxHp: 10, speed: 112, radius: 0.38, atkCD: 1.1,
-  html: 'Gemini · 1B Boss<br><span class="hp" style="color:#ff5a7a"></span>'
+  html: 'Gemini · Boss<br><span class="hp" style="color:#ff5a7a"></span>'
 });
 const doubao = makeCastMember({
   id: 1, model: "doubao", name: "豆包 · 中立", kind: "neutral", ai: "neutral",
@@ -274,9 +275,9 @@ const kimi = makeCastMember({
   html: 'Kimi · 中立 <span class="hp" style="color:#ff5a7a"></span><br><span class="sub" style="color:#5a7cff">路边举牌中…</span>'
 });
 const grok = makeCastMember({
-  id: 10, model: "grok", name: "Grok · 2B Boss", kind: "boss", ai: "boss",
+  id: 10, model: "grok", name: "Grok · Boss", kind: "boss", ai: "boss",
   x: 27.9, z: 0.8, scale: 1.05, hp: 8, maxHp: 8, speed: 104, radius: 0.3, atkCD: 1.1,
-  html: 'Grok · 2B Boss <span class="hp" style="color:#ff5a7a"></span>'
+  html: 'Grok · Boss <span class="hp" style="color:#ff5a7a"></span>'
 });
 const optimus = makeCastMember({
   id: 11, model: "optimus", name: "Optimus · 机器人", kind: "robot", ai: "robot",
@@ -284,6 +285,9 @@ const optimus = makeCastMember({
   html: 'Optimus · 机器人 <span class="hp" style="color:#ff5a7a"></span>'
 });
 kimi.tagHalf = 70; grok.tagHalf = 80; optimus.tagHalf = 84;
+// Kimi 举牌时名牌放到脚下（不挡「国模完蛋了」抗议牌）
+kimi.tagBelow = true; kimi.tagDyPx = 12;
+kimi.tag.style.transform = "translate(-50%, 0)";
 // 3A：MiniMax（和 Haiku 对打的友军）、Haiku（和服 + 武士刀 + 短发的 Claude Boss）、Llama（草地吃草中立）
 const minimax = makeCastMember({
   id: 12, model: "minimax", name: "MiniMax · 对打中", kind: "ally", ai: "duel",
@@ -291,9 +295,9 @@ const minimax = makeCastMember({
   html: 'MiniMax · 对打中 <span class="hp" style="color:#ff5a7a"></span><br><span class="sub" style="color:#e8607a">正在和 Haiku 对打!</span>'
 });
 const haiku = makeCastMember({
-  id: 13, model: "haiku", name: "Haiku · 3A Boss", kind: "boss", ai: "haiku",
+  id: 13, model: "haiku", name: "Haiku · Boss", kind: "boss", ai: "haiku",
   x: 38.4, z: 0.34, scale: 1.03, hp: 10, maxHp: 10, speed: 108, radius: 0.3, atkCD: 1.35,
-  html: 'Haiku · 3A Boss <span class="hp" style="color:#ff5a7a"></span>'
+  html: 'Haiku · Boss <span class="hp" style="color:#ff5a7a"></span>'
 });
 const llama = makeCastMember({
   id: 14, model: "llama", name: "Llama · 中立", kind: "neutral", ai: "neutral",
@@ -382,7 +386,7 @@ const pelicanModel = createPelicanBike();
 world.parkGroup.add(pelicanModel.group);
 const pelTag = document.createElement("div");
 pelTag.style.cssText = "position:absolute;transform:translate(-50%,-100%);background:#fff;border:2px solid #ef7f1f;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:800;white-space:nowrap;pointer-events:none;text-align:center;line-height:1.25;color:#d9660b";
-pelTag.innerHTML = '鹈鹕骑士 · 1A<br><span class="hp" style="color:#ff5a7a"></span>';
+pelTag.innerHTML = '鹈鹕骑士<br><span class="hp" style="color:#ff5a7a"></span>';
 floats.appendChild(pelTag);
 const pelHpEl = pelTag.querySelector(".hp");
 const PEL_START = PX_WX(-3.0), PEL_Z = 0.45;
@@ -460,11 +464,11 @@ let scenePhase = "1A";
 const ASTRA_X = 46.55, ASTRA_Z = -0.35, ASTRA_MAX_HP = 18;
 const threeB = {
   entered: false, started: false, fightStarted: false, cleared: false,
-  cine: "", cineT: 0, winT: 0, halfTriggered: false, pendingQte: false,
+  cine: "", cineT: 0, winT: 0, halfTriggered: false,
   activeSkill: null, skillCD: 1.6, lastSkill: "", castPose: 0, skillHistory: [],
-  sols: [], spikes: [], stars: [], moon: null, moonBeam: null, telegraph: null,
+  sols: [], spikes: [], meteors: [], moon: null, moonBeam: null, telegraph: null,
   auraT: 0, flashT: 0, solId: 0,
-  qte: { active: false, t: 0, hits: 0, need: 16, max: 2.75, spawnT: 0, lastPressT: -1, resultT: 0 },
+  meteor: { active: false, started: false, done: false, t: 0, dur: 15, spawnT: 0, wave: 0, hits: 0 },
   beh: { samples: [], sampleT: 0, jumps: [], lastAtk: 0, strafe: 0 },
   cut: { claudeX: 45.85, claudeZ: 0.12, claudeY: 0, launched: false, claudeVx: 0, claudeVy: 0, claudeSpin: 0, claudeRot: 0, dashDone: false },
   lastP: { x: 0, z: 0, atk: 0, jump: 0 }
@@ -488,35 +492,35 @@ function updateBossHud() {
     if (threeB.cleared || astra.hp <= 0) {
       inf = { name: "Astra · 惊破天", hp: 0, maxHp: astra.maxHp, cleared: true, subCleared: "星穹落幕！大肥鱼成为了 SOTA！", subFight: "" };
     } else {
-      const st = threeB.qte.active ? "群星轰击！连点普攻（J）打回去！" : (threeB.halfTriggered ? "惊破天暴走中——小心月光 / 地刺 / 大火球" : "场景 3B · 击倒惊破天 Astra，成为 SOTA！");
+      const st = threeB.meteor.active ? "全屏流星！坚持 15 秒，看准地面预警圈闪避！" : (threeB.halfTriggered ? "惊破天暴走中——小心月光 / 地刺 / 大火球" : "击倒惊破天 Astra，成为 SOTA！");
       inf = { name: "Astra · 惊破天", hp: astra.hp, maxHp: astra.maxHp, cleared: false, subCleared: "", subFight: st };
     }
   } else if (scenePhase === "3A") {
     if (threeA.cleared || haiku.hp <= 0) {
-      inf = { name: "Haiku", hp: 0, maxHp: haiku.maxHp, cleared: true, subCleared: "已击倒！3B 入口已开放，继续向右 →", subFight: "" };
+      inf = { name: "Haiku", hp: 0, maxHp: haiku.maxHp, cleared: true, subCleared: "已击倒！继续向右 →", subFight: "" };
     } else {
-      inf = { name: "Haiku", hp: haiku.hp, maxHp: haiku.maxHp, cleared: false, subCleared: "", subFight: "场景 3A · 击倒 Haiku 才能前进（MiniMax 正在对打）" };
+      inf = { name: "Haiku", hp: haiku.hp, maxHp: haiku.maxHp, cleared: false, subCleared: "", subFight: "击倒 Haiku 才能前进（MiniMax 正在对打）" };
     }
   } else if (scenePhase === "2B") {
     if (twoB.cleared || grok.hp <= 0) {
-      inf = { name: "Grok", hp: 0, maxHp: grok.maxHp, cleared: true, subCleared: "已击倒！3A 入口已开放，继续向右 →", subFight: "" };
+      inf = { name: "Grok", hp: 0, maxHp: grok.maxHp, cleared: true, subCleared: "已击倒！继续向右 →", subFight: "" };
     } else if (twoB.phase === "car" || twoB.phase === "intro") {
-      inf = { name: "Grok · Roadster", hp: car2B.hp, maxHp: car2B.maxHp, cleared: false, subCleared: "", subFight: "场景 2B · Roadster 只剩 1 滴血，打一下逼 Grok 下车" };
+      inf = { name: "Grok · Roadster", hp: car2B.hp, maxHp: car2B.maxHp, cleared: false, subCleared: "", subFight: "Roadster 只剩 1 滴血，打一下逼 Grok 下车" };
     } else {
-      inf = { name: "Grok", hp: grok.hp, maxHp: grok.maxHp, cleared: false, subCleared: "", subFight: "场景 2B · 击倒 Grok 才能前进（Optimus 也会一起上）" };
+      inf = { name: "Grok", hp: grok.hp, maxHp: grok.maxHp, cleared: false, subCleared: "", subFight: "击倒 Grok 才能前进（Optimus 也会一起上）" };
     }
   } else {
     const inB = scenePhase === "1B";
     inf = inB ? {
       name: "Gemini", hp: gem.hp, maxHp: gem.maxHp,
       cleared: gem.hp <= 0 || twoA.unlocked,
-      subCleared: "已击倒！2A 入口已开放，继续向右 →",
-      subFight: "场景 1B · 击倒 Gemini 才能进入 2A"
+      subCleared: "已击倒！继续向右 →",
+      subFight: "击倒 Gemini 才能继续前进"
     } : {
       name: "鹈鹕骑士", hp: pel.hp, maxHp: pel.maxHp,
       cleared: pel.hp <= 0,
-      subCleared: "已击倒！1B 入口已开放，继续向右 →",
-      subFight: "场景 1A · 打倒他才能进入 1B"
+      subCleared: "已击倒！继续向右 →",
+      subFight: "打倒鹈鹕骑士才能继续前进"
     };
   }
   if (scenePhase === "3B" && threeB.cine) { bossBar.style.display = "none"; return; }
@@ -535,7 +539,7 @@ const p = {
   x: 360, z: Z_MID, jump: 0, vj: 0, face: 1, onGround: true, atkT: 0, atkHit: false,
   step: 0, stepTimer: 0, moving: false,
   hp: 100, maxHp: 100, energy: 100,
-  dodgeT: 0, dodgeCD: 0, dodgeDir: 1,
+  dodgeT: 0, dodgeCD: 0, dodgeX: 0, dodgeZ: 0,
   skillT: 0, skillHit: false,
   hurtCD: 0, hurtT: 0, regenDelay: 0, panPhase: 0
 };
@@ -544,6 +548,7 @@ const st = {
   hitstop: 0, slowmo: 0, milestone: 0
 };
 const keys = { left: false, right: false, up: false, down: false };
+const joystickAxis = { x: 0, y: 0, active: false }; // 手机摇杆原始方向（任意角度，按住时持续更新，用于不限方向的闪避）
 let attackQueued = false, jumpQueued = false, dodgeQueued = false, skillQueued = false;
 
 function updateHpHud() {
@@ -680,7 +685,7 @@ function startStagePan(to) {
   stageTrans.xFrom = WX(p.x); stageTrans.xTo = enter.x; stageTrans.zFrom = p.z; stageTrans.zTo = enter.z;
   if (bossBar) bossBar.style.display = "none";
   audio.sfx("jump");
-  showToast("前往 " + (STAGE_TITLE[to] || to) + " →", Math.min(1.6, stageTrans.dur));
+  showToast("前往" + (STAGE_TITLE[to] || to) + " →", Math.min(1.6, stageTrans.dur));
 }
 function updateStagePan(dt) {
   const T = stageTrans;
@@ -723,10 +728,7 @@ function finishStagePan() {
 
 // ---------- 输入 ----------
 function press(code, down) {
-  if (scenePhase === "3B" && threeB.qte.active && down) {
-    if (code === "j" || code === "J") { qteHit(); return; }
-  }
-  if (window.STORY_ACTIVE || cut.active || stageTrans.active || threeB.cine || threeB.qte.active || ending.active) return; // 开场剧情 / 1B 过场 / 无缝转场 / 3B 过场与 QTE / 结局期间不响应战斗操作
+  if (window.STORY_ACTIVE || cut.active || stageTrans.active || threeB.cine || ending.active) return; // 开场剧情 / 1B 过场 / 无缝转场 / 3B 过场 / 结局期间不响应战斗操作
   if (code === "ArrowLeft" || code === "a" || code === "A") keys.left = down;
   else if (code === "ArrowRight" || code === "d" || code === "D") keys.right = down;
   else if (code === "ArrowUp" || code === "w" || code === "W") keys.up = down;
@@ -746,7 +748,7 @@ window.addEventListener("keyup", function (ev) { press(ev.key, false); });
 // 动作按钮：手机右下角簇 / PC 横排共用
 const ACT_QUEUE = {
   dodge: function () { dodgeQueued = true; },
-  attack: function () { if (scenePhase === "3B" && threeB.qte.active) { qteHit(); return; } attackQueued = true; },
+  attack: function () { attackQueued = true; },
   jump: function () { jumpQueued = true; },
   skill: function () { skillQueued = true; }
 };
@@ -800,11 +802,22 @@ window.addEventListener("keydown", hideToast, { once: true });
     keys.right = cx > 10;
     keys.up = cy < -10;
     keys.down = cy > 10;
+    // 闪避方向用摇杆原始角度（不量化成 8 向）：只要推出中心死区，就记录完整单位方向
+    if (Math.hypot(cx, cy) > 8 && len > 0) {
+      joystickAxis.x = dx / len;
+      joystickAxis.y = dy / len;
+      joystickAxis.active = true;
+    } else {
+      joystickAxis.x = 0;
+      joystickAxis.y = 0;
+      joystickAxis.active = false;
+    }
   }
   function end(ev) {
     if (!ev || pid === null || ev.pointerId !== pid) return;
     pid = null;
     keys.left = false; keys.right = false; keys.up = false; keys.down = false;
+    joystickAxis.x = 0; joystickAxis.y = 0; joystickAxis.active = false;
     setKnob(0, 0);
   }
   joy.addEventListener("pointerdown", function (ev) {
@@ -851,14 +864,14 @@ function dustAt(px, n, z) {
 function damageEnemy(e, dir, strength, opts) {
   opts = opts || {};
   if (e.state !== "walk") return false;
-  if (e === astra && (threeB.cine || threeB.qte.active || threeB.cleared)) return false; // 过场 / QTE / 结算期间 Astra 无敌
+  if (e === astra && (threeB.cine || threeB.meteor.active || threeB.cleared)) return false; // 过场 / 全屏流星 / 结算期间 Astra 无敌
   const perf = e.perf, style = e.style;
   const w = 1 / style.weight;
   e.hp -= 1;
   if (e === astra && e.hp > 0 && !threeB.halfTriggered && e.hp <= Math.floor(e.maxHp / 2)) {
-    // 半血：触发群星轰击 QTE（连点普攻打回去）
-    threeB.halfTriggered = true; threeB.pendingQte = true;
-    comicAt("星穹半血·群星将临！", e.x, GROUND - 400, "#ff7ad9", 32, e.z);
+    // 半血：触发 15 秒全屏流星（不再出 QTE，纯走位/闪避生存）
+    threeB.halfTriggered = true;
+    comicAt("星穹半血·全屏流星将临！", e.x, GROUND - 400, "#ff7ad9", 32, e.z);
     updateBossHud();
   }
   if (opts.fromAlly) {
@@ -937,7 +950,7 @@ function knockOut(e, dir, strength) {
     twoA.unlocked = true;
     twoA.hintCD = 0;
     updateBossHud();
-    showToast("Gemini 被击倒！继续往右走到屏幕边缘 → 进入 2A", 3.8);
+    showToast("Gemini 被击倒！继续往右走到屏幕边缘 →", 3.8);
   }
   // 2B 通关：击倒 Grok 后 Optimus 停机，屏幕右侧出口开放
   if (e === grok && !twoB.cleared) {
@@ -952,12 +965,12 @@ function knockOut(e, dir, strength) {
       comicAt("Optimus 停机！", optimus.x, GROUND - 330, "#9fe8ff", 28, optimus.z);
     }
     updateBossHud();
-    showToast("Grok 被击倒！继续往右走到屏幕边缘 → 进入 3A", 4.0);
+    showToast("Grok 被击倒！继续往右走到屏幕边缘 →", 4.0);
   }
   // 3A 通关：击倒 Haiku 后开放屏幕右侧出口
   if (e === astra && !threeB.cleared) {
     // 最终 Boss 击破：星穹落幕 → 稍后进入尾声（成为 SOTA → 梦醒 → 开向地平线）
-    threeB.cleared = true; threeB.winT = 0; threeB.pendingQte = false; threeB.activeSkill = null;
+    threeB.cleared = true; threeB.winT = 0; threeB.activeSkill = null;
     clearThreeBHostiles();
     astraAura.visible = false;
     if (bossBar) bossBar.style.display = "none";
@@ -1122,16 +1135,30 @@ function startAttack() {
 }
 
 // ---------- 闪避 / 技能 / 受击 ----------
-function startDodge(dir) {
-  p.dodgeDir = dir; p.face = dir;
+// 8 向 / 任意角度闪避：移动端直接取摇杆角度（不限制方向），键盘按方向键组合（斜向归一化），无输入时朝当前面向
+function currentDodgeDir(moveX, moveZ) {
+  if (joystickAxis.active) {
+    const jl = Math.hypot(joystickAxis.x, joystickAxis.y) || 1;
+    return { x: joystickAxis.x / jl, z: joystickAxis.y / jl };
+  }
+  let dx = moveX, dz = moveZ;
+  if (dx === 0 && dz === 0) dx = p.face;
+  const len = Math.hypot(dx, dz) || 1;
+  return { x: dx / len, z: dz / len };
+}
+function startDodge(dx, dz) {
+  const len = Math.hypot(dx, dz) || 1;
+  dx /= len; dz /= len;
+  p.dodgeX = dx; p.dodgeZ = dz;
+  if (Math.abs(dx) > 0.15) p.face = dx > 0 ? 1 : -1;
   p.dodgeT = DODGE_DUR; p.dodgeCD = DODGE_CD;
   p.atkT = 0; p.atkHit = false;
   P.sSquash.impulse(-3.4);
-  P.sTilt.impulse(-dir * 4.6);
-  P.sTailY.impulse(-dir * 3.4);
+  P.sTilt.impulse(-dx * 4.6);
+  P.sTailY.impulse(-dx * 3.4);
   P.sTailX.impulse(4.2);
   audio.sfx("jump");
-  dustAt(p.x - dir * 34, 5, p.z);
+  dustAt(p.x - dx * 36, 5, clamp(p.z - dz * 0.16, Z_MIN, Z_MAX));
   world.fx.spawnRing(WX(p.x), GROUND_Y + 0.1, p.z, 0xbfe9ff, { scale: 0.85, life: 0.26 });
   comicAt(["闪!", "溜了!", "嗖!"][(Math.random() * 3) | 0], p.x, GROUND - 330, "#7fd3ff", 28, p.z);
 }
@@ -1246,7 +1273,7 @@ function knockPelican(dir, strength) {
     oneB.unlocked = true;
     oneB.hintCD = 0;
     updateBossHud();
-    showToast("鹈鹕骑士被击倒！继续往右走到屏幕边缘 → 进入 1B", 3.6);
+    showToast("鹈鹕骑士被击倒！继续往右走到屏幕边缘 →", 3.6);
   }
 }
 
@@ -1475,16 +1502,20 @@ function updatePlayer(dt) {
 
   // 闪避 / 技能起手（Shift / L）
   if (wantSkill && p.skillT <= 0 && p.dodgeT <= 0 && p.energy >= 100 && p.onGround) startSkill();
-  if (wantDodge && p.dodgeCD <= 0 && p.dodgeT <= 0 && p.skillT <= 0 && p.onGround) startDodge(moveX !== 0 ? moveX : p.face);
+  if (wantDodge && p.dodgeCD <= 0 && p.dodgeT <= 0 && p.skillT <= 0 && p.onGround) {
+    const dd = currentDodgeDir(moveX, moveZ);
+    startDodge(dd.x, dd.z);
+  }
 
   p.moving = (moveX !== 0 || moveZ !== 0) && p.atkT <= 0 && p.dodgeT <= 0 && p.skillT <= 0;
   const bounds = currentXBounds();
   const xMin = bounds[0], xMax = bounds[1];
-  // 位移：闪避冲刺 > 技能定身 > 普通行走（左右 + 上下纵深）
+  // 位移：闪避冲刺 > 技能定身 > 普通行走（左右 + 上下纵深）；闪避按单位方向（8 向或摇杆任意角度）冲刺
   if (p.dodgeT > 0) {
     const dk = p.dodgeT / DODGE_DUR;
-    const sp = 760 * (0.4 + 0.6 * dk);
-    p.x = clamp(p.x + p.dodgeDir * sp * dt, xMin, xMax);
+    const sp = 760 * (0.4 + 0.6 * dk); // 横向像素/秒当量；纵向按同一米制速度换算（sp * U 米/秒）
+    p.x = clamp(p.x + p.dodgeX * sp * dt, xMin, xMax);
+    p.z = clamp(p.z + p.dodgeZ * sp * U * dt, Z_MIN, Z_MAX);
     p.dodgeT = Math.max(0, p.dodgeT - dt);
   } else if (p.skillT > 0) {
     p.skillT -= dt;
@@ -1580,7 +1611,7 @@ function begin2A() {
   traffic2A.reset();
   traffic2A.cars.forEach(function (c) { c.group.visible = true; });
   updateBossHud(); updateCombatHud();
-  showToast("场景 2A · 小心来往车辆（攻击能把车打飞！），走到马路对面 →", 3.6);
+  showToast("小心来往车辆（攻击能把车打飞！），走到马路对面 →", 3.6);
   audio.sfx("pop");
 }
 // 瞬移版（QA / 调试用；正式流程走 startStagePan 无缝推进）
@@ -1643,7 +1674,7 @@ function begin2B() {
   car2B.group.rotation.set(0, Math.PI, 0);
   refreshRoadsterHp(); roadsterTag.style.display = "none";
   updateBossHud(); updateCombatHud();
-  showToast("场景 2B · Kimi 在路边举牌，Grok 开着 1 滴血的 Roadster 冲过来了！", 3.4);
+  showToast("Kimi 在路边举牌，Grok 开着 1 滴血的 Roadster 冲过来了！", 3.4);
   audio.sfx("stun");
 }
 function enter2B() {
@@ -1777,7 +1808,7 @@ function begin3A() {
   llama.x = llama.homeX; llama.z = llama.homeZ; llama.face = -1;
   neutralMood(llama, false);
   updateBossHud(); updateCombatHud();
-  showToast("场景 3A · MiniMax 与 Haiku 正在对打！击倒 Haiku 才能前进 →", 4.0);
+  showToast("MiniMax 与 Haiku 正在对打！击倒 Haiku 才能前进 →", 4.0);
   comicAt("DOMO，HAIKU DESU！", haiku.x, GROUND - 420, "#ff9a5c", 32, haiku.z);
   audio.sfx("spawn");
 }
@@ -2793,16 +2824,16 @@ function playerPose(dt) {
     ghost = true;
   }
   if (p.dodgeT > 0) {
-    // 闪避：贴地前冲的残影
+    // 闪避：贴地前冲的残影（纵向/斜向同样带残影轨迹；横向分量决定左右倾斜）
     const dk = 1 - p.dodgeT / DODGE_DUR;
     sx *= 1.1; sy *= 0.84;
-    rigY += -0.03;
-    tiltTarget = p.dodgeDir * (0.24 - dk * 0.1);
-    torsoX = 0.32; torsoY = -p.dodgeDir * 0.18;
+    rigY += -0.03 + Math.abs(p.dodgeZ) * 0.02;
+    tiltTarget = p.dodgeX * (0.24 - dk * 0.1);
+    torsoX = 0.32; torsoY = -p.dodgeX * 0.18;
     armA = -0.7; armB = -1.25; armAz = -0.42; armBz = 0.42;
     foreA = -0.25; foreB = -0.2;
     legA = -0.78; legB = 0.58; shinA = 0.28; shinB = 0.45;
-    tailWag = -p.dodgeDir * 0.85; tailLift = 0.42;
+    tailWag = -p.dodgeX * 0.85; tailLift = 0.42 + Math.abs(p.dodgeZ) * 0.12;
     hairT = 0.52; face = "tight"; ghost = true;
     headX = 0.1;
   }
@@ -2963,21 +2994,21 @@ function enemyPose(e, dt) {
 
   if (e.state === "walk") {
     if (e === astra) {
-      // 惊破天 Astra：巨大悬浮施法者，施法时双臂高举 / QTE 时张臂引群星
-      const casting = Math.max(threeB.castPose, threeB.qte.active ? 1 : 0);
+      // 惊破天 Astra：巨大悬浮施法者，施法时双臂高举 / 全屏流星时张臂引群星
+      const raining = threeB.meteor.active;
+      const casting = Math.max(threeB.castPose, raining ? 1 : 0);
       const hitK = e.hitT > 0 ? e.hitT / 0.55 : 0;
-      const qte = threeB.qte.active && threeB.qte.resultT <= 0;
       yaw = -0.2 + Math.sin(t * 0.8) * 0.08;
       rigY = 0.08 + Math.sin(t * 2.1) * 0.035 + casting * 0.06;
       tiltTarget = Math.sin(t * 1.3) * 0.035 - hitK * 0.16;
       torsoY = Math.sin(t * 1.05) * 0.08; torsoX = -0.04 - casting * 0.16 + hitK * 0.24;
       headX = -0.02 + casting * 0.05 - hitK * 0.18; headY = Math.sin(t * 0.75) * 0.16;
-      armA = -0.28 - casting * (qte ? 2.25 : 1.8) + Math.sin(t * 2.2) * 0.07; armAz = 0.24 + casting * 0.4; foreA = -0.35 - casting * 0.22;
-      armB = -0.24 - casting * (qte ? 2.15 : 1.25) - Math.sin(t * 2.0) * 0.06; armBz = -(0.24 + casting * 0.4); foreB = -0.35 - casting * 0.2;
+      armA = -0.28 - casting * (raining ? 2.25 : 1.8) + Math.sin(t * (raining ? 7.5 : 2.2)) * (raining ? 0.2 : 0.07); armAz = 0.24 + casting * 0.4; foreA = -0.35 - casting * 0.22;
+      armB = -0.24 - casting * (raining ? 2.1 : 1.25) - Math.sin(t * (raining ? 7.1 : 2.0)) * (raining ? 0.16 : 0.06); armBz = -(0.24 + casting * 0.4); foreB = -0.35 - casting * 0.2;
       legA = 0.06 + Math.sin(t * 1.4) * 0.03; legB = -0.06 - Math.sin(t * 1.4) * 0.03; shinA = 0.12; shinB = 0.12;
       tailWag = Math.sin(t * 1.6) * 0.3; tailLift = 0.14 + Math.sin(t * 1.4) * 0.05;
       hairT = Math.sin(t * 1.5) * 0.12 + casting * 0.2;
-      face = hitK > 0 ? "tight" : (casting > 0.35 || qte ? "fierce" : "open");
+      face = hitK > 0 ? "tight" : (casting > 0.35 || raining ? "fierce" : "open");
       ghost = casting > 0.55;
       if (e.stun > 0) { tiltTarget += Math.sin(t * 24) * 0.08; rigY -= 0.03; face = "tight"; }
     } else if (e.kind === "float") {
@@ -3299,7 +3330,10 @@ function enemyPose(e, dt) {
     e.tag.style.display = "none";
     return pose;
   }
-  const pr = world.project(WX(e.x), e.tagY + (e.floatY || 0) + Math.max(0, e.jump) * U, e.z);
+  const jumpLift = Math.max(0, e.jump) * U;
+  // 头上名牌（默认）或脚下名牌（tagBelow，如 Kimi 举牌时避免挡住道具）
+  const anchorY = e.tagBelow ? GROUND_Y + 0.02 + (e.floatY || 0) + jumpLift : e.tagY + (e.floatY || 0) + jumpLift;
+  const pr = world.project(WX(e.x), anchorY, e.z);
   pr.y += (e.tagDyPx || 0);
   const vw = window.innerWidth || 738, vh = window.innerHeight || 431;
   const halfW = e.tagHalf || 66, minY = e.tagMinY || 140;
@@ -3403,6 +3437,7 @@ window.__setFightCastVisible = function (v) {
 
 // 开场剧情结束 / 重看 / 重玩时重置战斗状态
 function resetGame() {
+  audio.setBgm("battle", { align: true }); // 进入战斗：8-bit → 和风祭典（相位对齐交叉淡化）
   if (playerCh.root.parent !== world.scene) world.scene.add(playerCh.root);
   playerCh.root.visible = true;
   playerCh.root.rotation.set(0, 0, 0);
@@ -3413,7 +3448,7 @@ function resetGame() {
   p.x = PX_WX(INTRO_SPAWN.x); p.z = INTRO_SPAWN.z; p.jump = 0; p.vj = 0; p.face = 1; p.onGround = true; p.panPhase = 0;
   p.atkT = 0; p.atkHit = false; p.step = 0; p.stepTimer = 0; p.moving = false;
   p.hp = p.maxHp; p.energy = 100;
-  p.dodgeT = 0; p.dodgeCD = 0; p.dodgeDir = 1;
+  p.dodgeT = 0; p.dodgeCD = 0; p.dodgeX = 0; p.dodgeZ = 0;
   p.skillT = 0; p.skillHit = false;
   p.hurtCD = 0; p.hurtT = 0; p.regenDelay = 0;
   if (hpPanel) hpPanel.classList.remove("hurt");
@@ -3433,9 +3468,8 @@ function resetGame() {
   astraLightCh.root.scale.setScalar(1); astraLightCh.root.position.set(0, 0, 0); astraLightCh.root.rotation.set(0, 0, 0);
   astra.tag.style.display = "none";
   threeB.entered = false; threeB.started = false; threeB.fightStarted = false; threeB.cleared = false;
-  threeB.cine = ""; threeB.cineT = 0; threeB.winT = 0; threeB.halfTriggered = false; threeB.pendingQte = false;
+  threeB.cine = ""; threeB.cineT = 0; threeB.winT = 0; threeB.halfTriggered = false;
   threeB.activeSkill = null; threeB.skillCD = 1.6; threeB.lastSkill = ""; threeB.castPose = 0; threeB.skillHistory.length = 0;
-  threeB.qte = { active: false, t: 0, hits: 0, need: 16, max: 2.75, spawnT: 0, lastPressT: -1, resultT: 0 };
   threeB.beh.samples.length = 0; threeB.beh.sampleT = 0;
   if (world.scene.background !== parkSky) world.scene.background = parkSky;
   if (world.scene.fog !== parkFog) world.scene.fog = parkFog;
@@ -3496,6 +3530,7 @@ function resetGame() {
   comboEl.textContent = 0; koEl.textContent = 0;
   attackQueued = false; jumpQueued = false; dodgeQueued = false; skillQueued = false;
   keys.left = false; keys.right = false; keys.up = false; keys.down = false;
+  joystickAxis.x = 0; joystickAxis.y = 0; joystickAxis.active = false;
   const knob = document.getElementById("joyKnob");
   if (knob) knob.style.transform = "translate(0px,0px)";
   updateBossHud();
@@ -3569,7 +3604,8 @@ window.__qaPanTo = function (to) {
 };
 window.__qaState = function () {
   return {
-    p: { x: WX(p.x), z: p.z, face: p.face, jump: p.jump, atkT: p.atkT, onGround: p.onGround, ghosts: P.ghosts.activeCount(), hp: p.hp, hurtCD: p.hurtCD, dodgeT: p.dodgeT },
+    p: { x: WX(p.x), z: p.z, face: p.face, jump: p.jump, atkT: p.atkT, onGround: p.onGround, ghosts: P.ghosts.activeCount(), hp: p.hp, hurtCD: p.hurtCD, dodgeT: p.dodgeT, dodgeX: +p.dodgeX.toFixed(3), dodgeZ: +p.dodgeZ.toFixed(3), dodgeCD: +p.dodgeCD.toFixed(2) },
+    joy: { x: +joystickAxis.x.toFixed(3), y: +joystickAxis.y.toFixed(3), active: joystickAxis.active },
     cam: { x: +feel.camX.toFixed(2), dist: +feel.camDist.toFixed(3), z: +feel.camZ.toFixed(3) },
     trans: { active: stageTrans.active, from: stageTrans.from, to: stageTrans.to, t: +stageTrans.t.toFixed(2), dur: +stageTrans.dur.toFixed(2), camX: +stageTrans.camX.toFixed(2) },
     threeA: { entered: threeA.entered, cleared: threeA.cleared, aggroT: +threeA.aggroT.toFixed(2), allyYield: threeA.allyYield },
@@ -3591,10 +3627,14 @@ window.__qaState = function () {
     stage: scenePhase, cut: cut.active, cutT: cut.t, camZ: +feel.camZ.toFixed(3), fg: !!(world.foreground && world.foreground.visible),
     threeB: {
       entered: threeB.entered, started: threeB.started, cleared: threeB.cleared, cine: threeB.cine, cineT: +threeB.cineT.toFixed(2),
-      winT: +threeB.winT.toFixed(2), half: threeB.halfTriggered, pendingQte: threeB.pendingQte,
+      winT: +threeB.winT.toFixed(2), half: threeB.halfTriggered,
       activeSkill: threeB.activeSkill ? threeB.activeSkill.type : "", lastSkill: threeB.lastSkill, skillCD: +threeB.skillCD.toFixed(2),
-      history: threeB.skillHistory.slice(-6).join(","), sols: threeB.sols.length, spikes: threeB.spikes.length, stars: threeB.stars.length,
-      qte: { active: threeB.qte.active, t: +threeB.qte.t.toFixed(2), hits: threeB.qte.hits, need: threeB.qte.need, resultT: +threeB.qte.resultT.toFixed(2) },
+      history: threeB.skillHistory.slice(-6).join(","), sols: threeB.sols.length, spikes: threeB.spikes.length,
+      meteor: {
+        active: threeB.meteor.active, started: threeB.meteor.started, done: threeB.meteor.done,
+        t: +threeB.meteor.t.toFixed(2), dur: threeB.meteor.dur, left: +Math.max(0, threeB.meteor.dur - threeB.meteor.t).toFixed(2),
+        waves: threeB.meteor.wave, hits: threeB.meteor.hits, alive: threeB.meteors.length
+      },
       astra: { hp: astra.hp, maxHp: astra.maxHp, state: astra.state, x: +WX(astra.x).toFixed(2), z: +astra.z.toFixed(2), scale: astra.scale, floatY: astra.floatY, stun: +(astra.stun || 0).toFixed(2), evil: astra.ch === astraEvilCh, aura: astraAura.visible, rootY: +astra.ch.root.position.y.toFixed(2), rootVis: astra.ch.root.visible },
       claude: { vis: claudeCh.root.visible, x: +claudeCh.root.position.x.toFixed(2), y: +claudeCh.root.position.y.toFixed(2), z: +claudeCh.root.position.z.toFixed(2) }
     },
@@ -3628,6 +3668,20 @@ function cleanupSkillVisuals(S) {
   removeFromScene(S.tele); removeFromScene(S.beam); removeFromScene(S.glow); removeFromScene(S.moon);
   S.tele = S.beam = S.glow = S.moon = null;
 }
+function clearThreeBMeteorVisuals() {
+  for (let i = 0; i < threeB.meteors.length; i++) {
+    const s = threeB.meteors[i];
+    removeFromScene(s.mesh); removeFromScene(s.warn);
+  }
+  threeB.meteors.length = 0;
+}
+function resetThreeBMeteor() {
+  const m = threeB.meteor;
+  m.active = false; m.started = false; m.done = false;
+  m.t = 0; m.dur = 15; m.spawnT = 0; m.wave = 0; m.hits = 0;
+  clearThreeBMeteorVisuals();
+  ui3b.meteor(false);
+}
 function clearThreeBHostiles() {
   if (threeB.activeSkill) { cleanupSkillVisuals(threeB.activeSkill); threeB.activeSkill = null; }
   removeFromScene(threeB.moon); removeFromScene(threeB.moonBeam); removeFromScene(threeB.telegraph);
@@ -3636,20 +3690,16 @@ function clearThreeBHostiles() {
   threeB.sols.length = 0;
   threeB.spikes.forEach(function (s) { removeFromScene(s.warn); removeFromScene(s.mesh); });
   threeB.spikes.length = 0;
-  threeB.stars.forEach(function (s) { removeFromScene(s.mesh); });
-  threeB.stars.length = 0;
-  ui3b.qte(false);
-  threeB.qte.active = false; threeB.qte.resultT = 0;
+  resetThreeBMeteor();
   threeB.castPose = 0;
 }
 
 function prepare3B() {
   threeB.entered = true; threeB.started = false; threeB.fightStarted = false; threeB.cleared = false;
-  threeB.cine = ""; threeB.cineT = 0; threeB.winT = 0; threeB.halfTriggered = false; threeB.pendingQte = false;
+  threeB.cine = ""; threeB.cineT = 0; threeB.winT = 0; threeB.halfTriggered = false;
   threeB.fadeStarted = false;
   threeB.skillCD = 1.6; threeB.lastSkill = ""; threeB.solId = 0; threeB.castPose = 0;
   threeB.beh.samples.length = 0; threeB.beh.sampleT = 0;
-  threeB.qte = { active: false, t: 0, hits: 0, need: 16, max: 2.75, spawnT: 0, lastPressT: -1, resultT: 0 };
   clearThreeBHostiles();
   astraAura.visible = false;
   claudeCh.root.visible = false;
@@ -3667,7 +3717,7 @@ function prepare3B() {
   if (world.scene.fog !== parkFog) world.scene.fog = parkFog;
   world.renderer.toneMappingExposure = parkExposure;
   document.body.classList.remove("cine-3b");
-  ui3b.cine(false); ui3b.qte(false); ui3b.fade(false);
+  ui3b.cine(false); ui3b.meteor(false); ui3b.fade(false);
 }
 
 function begin3B() {
@@ -3679,6 +3729,7 @@ function begin3B() {
   if (p.hp < 55) p.hp = 55;
   updateHpHud();
   keys.left = keys.right = keys.up = keys.down = false;
+  joystickAxis.x = 0; joystickAxis.y = 0; joystickAxis.active = false;
   attackQueued = jumpQueued = dodgeQueued = skillQueued = false;
   // 星穹环境：暗紫星空 + 冷紫雾
   world.scene.background = cosmicSky;
@@ -3687,7 +3738,7 @@ function begin3B() {
   world.setFocus(STAGE_CAM["3B"].x, p.z);
   // 过场：Astra（白紫星神）一脚踹飞 Claude → 惊破天形态巨大化 → 直接一发大火球
   threeB.started = true; threeB.fightStarted = false; threeB.cleared = false;
-  threeB.cine = "intro"; threeB.cineT = 0; threeB.halfTriggered = false; threeB.pendingQte = false;
+  threeB.cine = "intro"; threeB.cineT = 0; threeB.halfTriggered = false;
   threeB.activeSkill = null; threeB.skillCD = 1.5; threeB.lastSkill = ""; threeB.castPose = 0;
   clearThreeBHostiles();
   astra.ch = astraLightCh; astra.perf = astraLightPerf;
@@ -3703,7 +3754,7 @@ function begin3B() {
   claudeCh.root.rotation.set(0, 1.25, 0);
   astraAura.visible = false;
   threeB.beh.samples.length = 0; threeB.beh.sampleT = 0;
-  ui3b.cine(true, "第 3 幕 · 星穹决战", "星穹之上 · Astra", "<b>Claude</b> 刚踏入星穹，<b>Astra</b> 已抬起脚……");
+  ui3b.cine(true, "星穹决战", "星穹之上 · Astra", "<b>Claude</b> 刚踏入星穹，<b>Astra</b> 已抬起脚……");
   ui3b.fade(false);
   audio.sfx("spawn");
 }
@@ -3836,13 +3887,16 @@ function updateThreeBCine(dt, realDt) {
     astra.hitT = 0; astra.stun = 0; astra.flash = 0;
     resetEnemyTransforms(astra);
     astraEvilCh.root.visible = true; astra.tag.style.display = "";
+    keys.left = keys.right = keys.up = keys.down = false;
+    joystickAxis.x = 0; joystickAxis.y = 0; joystickAxis.active = false;
+    attackQueued = jumpQueued = dodgeQueued = skillQueued = false;
     threeB.cine = ""; threeB.cineT = 0; threeB.fightStarted = true; threeB.castPose = 0;
     threeB.skillCD = 1.1; threeB.activeSkill = null;
     threeB.beh.samples.length = 0; threeB.beh.sampleT = 0;
-    ui3b.cine(false); ui3b.cineSub("");
+    ui3b.cine(false); ui3b.cineSub(""); ui3b.meteor(false);
     document.body.classList.remove("cine-3b");
     refreshHp(astra); updateBossHud(); updateCombatHud();
-    showToast("场景 3B · 击倒惊破天 Astra，成为 SOTA！", 3.8);
+    showToast("击倒惊破天 Astra，成为 SOTA！", 3.8);
   }
 }
 
@@ -4146,117 +4200,154 @@ function updateAstraSkill(dt) {
   }
 }
 
-// ---------- 半血 QTE：群星轰击，连点普攻打回去 ----------
-function startAstraQte() {
-  threeB.pendingQte = false;
-  if (threeB.activeSkill) { cleanupSkillVisuals(threeB.activeSkill); threeB.activeSkill = null; }
-  // 清掉残留弹幕，专心接群星
-  threeB.sols.forEach(function (s) { removeFromScene(s.group); removeFromScene(s.warn); }); threeB.sols.length = 0;
-  threeB.spikes.forEach(function (s) { removeFromScene(s.mesh); removeFromScene(s.warn); }); threeB.spikes.length = 0;
-  threeB.qte = { active: true, t: 0, hits: 0, need: 16, max: 2.75, spawnT: 0, lastPressT: -1, resultT: 0 };
-  keys.left = keys.right = keys.up = keys.down = false;
+// ---------- 半血：15 秒全屏流星（不再出 QTE，纯走位 / 闪避生存） ----------
+const METEOR_DUR = 15, METEOR_RADIUS = 0.68, METEOR_DMG = 15;
+const METEOR_X_MIN = 42.15, METEOR_X_MAX = 52.35;
+const _MT_UP = new THREE.Vector3(0, 1, 0), _MT_BACK = new THREE.Vector3();
+// 当前镜头可见的整屏横向范围（米）：流星按整屏撒点，宽屏也铺满
+function meteorXBounds() {
+  const b = arcadeWorldBounds(clamp(p.z, Z_MIN, Z_MAX));
+  const lo = clamp(b[0] + 0.12, METEOR_X_MIN, METEOR_X_MAX);
+  const hi = clamp(b[1] - 0.12, METEOR_X_MIN, METEOR_X_MAX);
+  return hi - lo > 1 ? [lo, hi] : [43.0, 50.1];
+}
+
+function startAstraMeteor() {
+  clearThreeBHostiles(); // 清掉残留月光/火球/地刺，并重置流星场
+  const M = threeB.meteor;
+  M.active = true; M.started = true; M.done = false;
+  M.t = 0; M.dur = METEOR_DUR; M.spawnT = 0.25; M.wave = 0; M.hits = 0;
+  astra.x = PX_WX(ASTRA_X); astra.z = ASTRA_Z; astra.face = -1; astra.state = "walk";
+  astra.hp = Math.max(1, astra.hp); astra.stun = 0; astra.hitT = 0; astra.flash = 0;
+  astraAura.visible = true;
   threeB.castPose = 1;
-  ui3b.qte(true, 0, '群星轰击！连点 <kbd>J</kbd> / <kbd>普攻</kbd> 打回去！', "");
-  comicAt("Astra·群星轰击！", astra.x, GROUND - 395, "#ff7ad9", 34, astra.z);
-  audio.sfx("spawn"); audio.sfx("stun");
-  kickCamera(0.4, 0.2);
-  astra.stun = 0;
+  refreshHp(astra); updateBossHud();
+  ui3b.meteor(true, 0, METEOR_DUR.toFixed(1));
+  comicAt("惊破天·全屏流星！", PX_WX(ASTRA_X), GROUND - 395, "#ff7ad9", 36, ASTRA_Z);
+  showToast("全屏流星！坚持 15 秒，看准地面预警圈闪避！", 3.4);
+  audio.sfx("stun"); audio.sfx("spawn");
+  kickCamera(0.65, 0.32);
 }
-function spawnQteStar() {
-  const g = createStarBolt();
-  world.scene.add(g);
-  const side = Math.random() < 0.5 ? -1 : 1;
-  const sx = clamp(WX(p.x) + (Math.random() - 0.5) * 2.6, 43.2, 49.9);
-  const sy = 2.9 + Math.random() * 0.9, sz = p.z + (side * 0.6 + (Math.random() - 0.5) * 0.6);
-  const tx = WX(p.x) + (Math.random() - 0.5) * 0.4, tz = p.z + (Math.random() - 0.5) * 0.25;
-  g.position.set(sx, sy, sz);
-  threeB.stars.push({ mesh: g, sx: sx, sy: sy, sz: sz, tx: tx, ty: 0.25, tz: tz, t: 0, dur: 0.42 + Math.random() * 0.16 });
+
+function spawnMeteor(tx, tz, opts) {
+  opts = opts || {};
+  tx = clamp(tx, METEOR_X_MIN, METEOR_X_MAX);
+  tz = clamp(tz, Z_MIN + 0.02, Z_MAX - 0.02);
+  const mesh = createMeteor();
+  const warn = createMeteorWarn();
+  world.scene.add(mesh); world.scene.add(warn);
+  const side = opts.side != null ? opts.side : (Math.random() < 0.5 ? -1 : 1);
+  // 起点贴近画面上沿的空中（太高会一直在镜头外），斜向划过整屏砸向落点
+  const sx = tx + side * (2.2 + Math.random() * 1.2);
+  const sy = 2.55 + Math.random() * 0.35;
+  const sz = tz - 1.4 - Math.random() * 0.6;
+  const ty = 0.2;
+  // 本地 +Y 朝向天空来向（start - target），拖尾留在陨石身后
+  _MT_BACK.set(sx - tx, sy - ty, sz - tz).normalize();
+  mesh.quaternion.setFromUnitVectors(_MT_UP, _MT_BACK);
+  mesh.position.set(sx, sy, sz);
+  mesh.scale.setScalar(0.82);
+  warn.position.set(tx, 0.112, tz);
+  warn.scale.setScalar(1.26);
+  const dur = opts.dur || (0.94 + Math.random() * 0.14);
+  threeB.meteors.push({
+    mesh: mesh, warn: warn, sx: sx, sy: sy, sz: sz, tx: tx, tz: tz, side: side,
+    t: 0, dur: dur, radius: opts.radius || METEOR_RADIUS, targeted: !!opts.targeted, hit: false, phase: Math.random() * 6.28
+  });
 }
-function updateThreeBStars(dt) {
-  for (let i = threeB.stars.length - 1; i >= 0; i--) {
-    const s = threeB.stars[i];
+
+function updateAstraMeteors(dt) {
+  for (let i = threeB.meteors.length - 1; i >= 0; i--) {
+    const s = threeB.meteors[i];
     s.t += dt;
     const u = Math.min(1, s.t / s.dur);
-    s.mesh.position.set(s.sx + (s.tx - s.sx) * u, s.sy + (s.ty - s.sy) * u, s.sz + (s.tz - s.sz) * u);
-    s.mesh.rotation.x += dt * 10; s.mesh.rotation.y += dt * 8;
+    const fall = u; // 斜向划过整屏（起点在画面上沿外一点，全程可见）
+    s.mesh.position.set(
+      s.sx + (s.tx - s.sx) * fall,
+      s.sy + (0.2 - s.sy) * fall,
+      s.sz + (s.tz - s.sz) * fall
+    );
+    const ud = s.mesh.userData;
+    if (ud.rock) { ud.rock.rotation.x += dt * 5.2; ud.rock.rotation.y += dt * 7.4; }
+    if (ud.halo) { ud.halo.rotation.x -= dt * 4.2; ud.halo.rotation.z += dt * 3.4; }
+    if (ud.hot) ud.hot.rotation.y += dt * 6.5;
+    s.mesh.scale.setScalar(0.82 + fall * 0.44);
+    // 地面预警圈：由大收拢到落点，快落地时高频闪烁
+    s.warn.scale.setScalar(1.26 - fall * 0.26 + Math.sin(s.t * 24 + s.phase) * 0.035);
     if (u >= 1) {
-      world.fx.spawnRing(s.tx, 0.3, s.tz, 0xffe36b, { scale: 0.5, life: 0.2 });
-      removeFromScene(s.mesh);
-      threeB.stars.splice(i, 1);
+      const dist = Math.hypot(WX(p.x) - s.tx, p.z - s.tz);
+      if (dist <= s.radius && p.dodgeT <= 0 && p.hurtCD <= 0) {
+        s.hit = true;
+        threeB.meteor.hits++;
+        hurtPlayer(METEOR_DMG, s.tx >= WX(p.x) ? -1 : 1);
+        comicAt("流星砸中!", p.x, GROUND - 350, "#ff9a3c", 28, p.z);
+      }
+      // 落地爆炸
+      world.fx.spawnRing(s.tx, GROUND_Y + 0.09, s.tz, 0xffb347, { scale: 1.45, life: 0.32 });
+      world.fx.spawnRing(s.tx, GROUND_Y + 0.2, s.tz, 0xff6b9a, { scale: 1.0, life: 0.26 });
+      burstStars(PX_WX(s.tx), GROUND - 150, s.targeted ? 10 : 5, s.tz);
+      if (s.targeted || dist < 1.6) {
+        world.fx.spawnDebris(s.tx, 0.22, s.tz, "dust", 8);
+        burstBubbles(PX_WX(s.tx), GROUND - 110, 3, s.tz);
+        kickCamera(0.28, 0.12);
+        audio.sfx("hit");
+      } else if (Math.random() < 0.3) audio.sfx("pop");
+      removeFromScene(s.mesh); removeFromScene(s.warn);
+      threeB.meteors.splice(i, 1);
     }
   }
 }
-function qteHit() {
-  const q = threeB.qte;
-  if (!q.active || q.resultT > 0) return;
-  if (q.lastPressT >= 0 && q.t - q.lastPressT < 0.04) return;
-  q.lastPressT = q.t;
-  q.hits++;
-  const ratio = Math.min(1, q.hits / q.need);
-  ui3b.qte(true, ratio, '群星轰击！连点 <kbd>J</kbd> / <kbd>普攻</kbd> 打回去！', "");
-  // 打回去的星屑
-  const wx = WX(p.x), wy = 0.78 + p.jump * U;
-  world.fx.spawnRing(wx, wy, p.z, 0xffe36b, { scale: 0.55 + ratio * 0.5, life: 0.2 });
-  burstStars(p.x, GROUND - 230, 3, p.z);
-  audio.sfx("slap");
-  if (Math.random() < 0.5) comicAt(["啪!", "打回去!", "咿呀!"][(Math.random() * 3) | 0], p.x, GROUND - 340, "#ffe36b", 26, p.z);
-  if (q.hits >= q.need) finishAstraQte(true);
+
+function updateAstraMeteor(dt) {
+  const M = threeB.meteor;
+  if (!M.active) return;
+  M.t += dt;
+  M.spawnT -= dt;
+  // 结束前约 1.1 秒停止出新流星，让最后一批落完
+  if (M.t < M.dur - 1.1) {
+    while (M.spawnT <= 0) {
+      M.wave++;
+      // 每隔一波追加一颗盯人流星（预判走位落点，逼迫闪避或变向）
+      if (M.wave % 2 === 1) {
+        const m = astraMetrics();
+        const lead = M.wave % 4 === 1 ? 0.45 : 0.25;
+        const xr = meteorXBounds();
+        const tx = clamp(WX(p.x) + clamp(m.vx, -4.5, 4.5) * lead + (Math.random() - 0.5) * 0.32, xr[0] + 0.1, xr[1] - 0.1);
+        const tz = clamp(p.z + clamp(m.vz, -3.2, 3.2) * lead + (Math.random() - 0.5) * 0.28, Z_MIN + 0.08, Z_MAX - 0.08);
+        spawnMeteor(tx, tz, { targeted: true, dur: 0.88 + Math.random() * 0.12 });
+      }
+      // 全屏随机流星：越往后越密（2 → 3 → 4 颗/波），横向覆盖当前镜头整屏
+      const xr = meteorXBounds();
+      const count = 2 + (M.t > 5 ? 1 : 0) + (M.t > 10 ? 1 : 0);
+      for (let i = 0; i < count; i++) {
+        spawnMeteor(
+          xr[0] + Math.random() * (xr[1] - xr[0]),
+          Z_MIN + 0.05 + Math.random() * (Z_MAX - Z_MIN - 0.1),
+          { dur: 0.9 + Math.random() * 0.2 }
+        );
+      }
+      M.spawnT += 0.58 + Math.random() * 0.1;
+    }
+  }
+  updateAstraMeteors(dt);
+  threeB.castPose = 1;
+  const left = Math.max(0, M.dur - M.t);
+  ui3b.meteor(true, Math.min(1, M.t / M.dur), left.toFixed(1));
+  if ((M.t >= M.dur && threeB.meteors.length === 0) || M.t > M.dur + 0.5) finishAstraMeteor();
 }
-function finishAstraQte(success) {
-  const q = threeB.qte;
-  q.resultT = 1.05;
+
+function finishAstraMeteor() {
+  const M = threeB.meteor;
+  M.active = false; M.done = true; M.t = M.dur;
+  clearThreeBMeteorVisuals();
+  ui3b.meteor(false);
   threeB.castPose = 0;
-  if (success) {
-    ui3b.qte(true, 1, "打回去了！大招条回满！", "ok");
-    p.energy = 100; updateCombatHud();
-    astra.hp = Math.max(1, astra.hp - 2); astra.hitT = 0.6; astra.stun = 1.2;
-    astra.x = PX_WX(ASTRA_X); astra.z = ASTRA_Z;
-    refreshHp(astra); updateBossHud();
-    const wx = astraWX();
-    world.fx.spawnRing(wx, 0.3, astra.z, 0xff7ad9, { scale: 1.9, life: 0.5 });
-    world.fx.spawnRing(wx, 0.55, astra.z, 0xffe36b, { scale: 1.4, life: 0.42 });
-    burstStars(PX_WX(wx), GROUND - 240, 20, astra.z);
-    burstBubbles(PX_WX(wx), GROUND - 170, 8, astra.z);
-    comicAt("群星打回去啦！", p.x, GROUND - 380, "#ffe36b", 36, p.z);
-    comicAt("星穹反噬！", astra.x, GROUND - 340, "#ff7ad9", 32, astra.z);
-    kickCamera(0.6, 0.32);
-    audio.sfx("hit"); audio.sfx("ko"); audio.sfx("pop");
-    st.combo += 2; st.comboTimer = 2.2; comboEl.textContent = st.combo;
-    st.hitstop = Math.max(st.hitstop, FEEL.hitstopHeavy);
-    showToast("QTE 成功！把群星打了回去，大招条回满！", 3.2);
-  } else {
-    ui3b.qte(true, 0, "没打回去……", "fail");
-    if (p.dodgeT <= 0 && p.hurtCD <= 0) hurtPlayer(24, astraWX() >= WX(p.x) ? -1 : 1);
-    const wx = WX(p.x), wz = p.z;
-    world.fx.spawnRing(wx, 0.3, wz, 0xff7ad9, { scale: 1.8, life: 0.45 });
-    burstStars(p.x, GROUND - 180, 16, p.z);
-    comicAt("群星轰击！", p.x, GROUND - 370, "#ff7ad9", 36, p.z);
-    kickCamera(0.7, 0.35);
-    audio.sfx("ko");
-    showToast("QTE 失败……被群星轰中了！", 2.8);
-  }
-  threeB.skillCD = 1.9;
-  // 清空剩余星弹
-  threeB.stars.forEach(function (s) { removeFromScene(s.mesh); });
-  threeB.stars.length = 0;
-}
-function updateAstraQte(dt) {
-  const q = threeB.qte;
-  if (!q.active) return;
-  if (q.resultT > 0) {
-    q.resultT -= dt;
-    if (q.resultT <= 0) {
-      q.active = false; q.resultT = 0;
-      ui3b.qte(false);
-    }
-    updateThreeBStars(dt);
-    return;
-  }
-  q.t += dt;
-  q.spawnT += dt;
-  if (q.spawnT >= 0.115) { q.spawnT = 0; spawnQteStar(); }
-  updateThreeBStars(dt);
-  if (q.t >= q.max) finishAstraQte(false);
+  threeB.skillCD = 1.5;
+  astra.stun = 1.25;
+  comicAt("流星雨……停了！", astra.x, GROUND - 385, "#b79cff", 32, astra.z);
+  showToast("撑过全屏流星了！趁 Astra 硬直反击！", 3.0);
+  audio.sfx("pop");
+  updateBossHud();
 }
 
 // ---------- 3B 主更新（战斗中） ----------
@@ -4282,22 +4373,20 @@ function updateThreeB(dt, realDt) {
     }
     return;
   }
-  // 半血群星轰击 QTE
-  if (threeB.qte.active) { updateAstraQte(dt); return; }
-  if (threeB.pendingQte && !threeB.activeSkill) {
-    startAstraQte();
+  // 半血：15 秒全屏流星（不再出 QTE，纯走位 / 闪避生存）
+  if (!threeB.meteor.started && threeB.halfTriggered) {
+    startAstraMeteor();
     return;
   }
+  if (threeB.meteor.active) { updateAstraMeteor(dt); return; }
   // 技能推进 / 冷却与自适应选招
   if (threeB.activeSkill) {
     updateAstraSkill(dt);
   } else {
     threeB.castPose = Math.max(0, threeB.castPose - dt * 2.4);
-    if (!threeB.pendingQte) {
-      threeB.skillCD -= dt;
-      if (threeB.skillCD <= 0 && astra.state === "walk" && astra.stun <= 0 && !threeB.qte.active) {
-        startAstraSkill(chooseAstraSkill());
-      }
+    threeB.skillCD -= dt;
+    if (threeB.skillCD <= 0 && astra.state === "walk" && astra.stun <= 0) {
+      startAstraSkill(chooseAstraSkill());
     }
   }
 }
@@ -4308,9 +4397,10 @@ function startEnding() {
   clearThreeBHostiles();
   threeB.skillCD = 999;
   astraAura.visible = false;
-  ui3b.cine(false); ui3b.qte(false); ui3b.fade(false);
+  ui3b.cine(false); ui3b.meteor(false); ui3b.fade(false);
   document.body.classList.remove("cine-3b");
   if (bossBar) bossBar.style.display = "none";
+  audio.setBgm("bgm", { align: true }); // 结局：和风祭典 → 8-bit 收尾（相位对齐交叉淡化）
   ending.start();
 }
 

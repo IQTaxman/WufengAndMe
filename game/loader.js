@@ -53,12 +53,17 @@
       var name = (window.AUDIO_PACK && packs[window.AUDIO_PACK]) ? window.AUDIO_PACK : Object.keys(packs)[0];
       var pack = packs[name];
       if (!pack || !pack.sounds) return [];
-      var bgm = pack.sounds.bgm;
-      if (Array.isArray(bgm)) bgm = bgm[0];
-      if (!bgm) return [];
-      var base = pack.base || "";
-      var url = /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/|\.\.?\/)/i.test(bgm) ? bgm : base + bgm;
-      return [{ key: "bgm", url: new URL(url, location.href).href, size: 0, optional: true }];
+      var list = [];
+      // 预取主菜单曲（bgm）与战斗曲（battle），场景切歌时无需再等下载
+      ["bgm", "battle"].forEach(function (key) {
+        var src = pack.sounds[key];
+        if (Array.isArray(src)) src = src[0];
+        if (!src) return;
+        var base = pack.base || "";
+        var url = /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/|\.\.?\/)/i.test(src) ? src : base + src;
+        list.push({ key: key, url: new URL(url, location.href).href, size: 0, optional: true });
+      });
+      return list;
     } catch (e) { return []; }
   }
 

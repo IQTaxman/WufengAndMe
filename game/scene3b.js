@@ -1,4 +1,4 @@
-// scene3b.js — 场景 3B：星穹决战（惊破天 Astra 的浮空星穹舞台）+ 体素惊破天形态模型 + 月亮/火球/地刺/星弹道具 + 3B 过场/QTE UI
+// scene3b.js — 场景 3B：星穹决战（惊破天 Astra 的浮空星穹舞台）+ 体素惊破天形态模型 + 月亮/火球/地刺/流星道具 + 3B 过场/流星 UI
 import * as THREE from "three";
 import { VoxSet, buildVoxelGroup } from "./voxel_kit.js";
 import { MODELS } from "./models_data.js";
@@ -609,13 +609,57 @@ export function createTerraSpike() {
   return g;
 }
 
-// 群星轰击 QTE 的星弹
-export function createStarBolt() {
+// ---------- 半血全屏流星：陨石（火核 + 熔岩壳 + 拖尾）与地面预警圈 ----------
+let _meteorAssets = null;
+function meteorAssets() {
+  if (_meteorAssets) return _meteorAssets;
+  _meteorAssets = {
+    box: new THREE.BoxGeometry(1, 1, 1),
+    rockGeo: new THREE.DodecahedronGeometry(0.23, 0),
+    hotGeo: new THREE.IcosahedronGeometry(0.14, 0),
+    haloGeo: new THREE.IcosahedronGeometry(0.36, 0),
+    rockMat: new THREE.MeshStandardMaterial({ color: 0x5b3b57, emissive: 0xff4d2a, emissiveIntensity: 0.6, roughness: 0.72, flatShading: true }),
+    hotMat: new THREE.MeshBasicMaterial({ color: 0xfff3b0 }),
+    haloMat: new THREE.MeshBasicMaterial({ color: 0xff8a3c, transparent: true, opacity: 0.5, depthWrite: false }),
+    trailA: new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.72, depthWrite: false }),
+    trailB: new THREE.MeshBasicMaterial({ color: 0xff5a8c, transparent: true, opacity: 0.5, depthWrite: false }),
+    warnRingGeo: new THREE.RingGeometry(0.58, 0.72, 28),
+    warnFillGeo: new THREE.CircleGeometry(0.58, 24),
+    warnRingMat: new THREE.MeshBasicMaterial({ color: 0xff6b9a, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }),
+    warnFillMat: new THREE.MeshBasicMaterial({ color: 0xffa24d, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false })
+  };
+  return _meteorAssets;
+}
+// 流星本体：拖尾沿本地 +Y（朝向天空来向），调用方把 +Y 对齐到来向，陨石头朝落点
+export function createMeteor() {
+  const A = meteorAssets();
   const g = new THREE.Group();
-  const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), new THREE.MeshBasicMaterial({ color: 0xfff3b0 }));
-  const m2 = new THREE.Mesh(new THREE.OctahedronGeometry(0.19, 0), new THREE.MeshBasicMaterial({ color: 0xffd54d, transparent: true, opacity: 0.45 }));
-  g.add(m); g.add(m2);
-  g.userData.core = m; g.userData.glow = m2;
+  const rock = new THREE.Mesh(A.rockGeo, A.rockMat);
+  const hot = new THREE.Mesh(A.hotGeo, A.hotMat);
+  hot.position.set(0, -0.06, 0.07);
+  const halo = new THREE.Mesh(A.haloGeo, A.haloMat);
+  g.add(rock); g.add(hot); g.add(halo);
+  for (let i = 0; i < 6; i++) {
+    const sc = 0.22 - i * 0.026;
+    const b = new THREE.Mesh(A.box, i % 2 ? A.trailB : A.trailA);
+    b.scale.set(sc, sc, sc);
+    b.position.set(Math.sin(i * 1.7) * 0.07, 0.22 + i * 0.23, Math.cos(i * 1.3) * 0.06);
+    g.add(b);
+  }
+  g.userData = { rock: rock, hot: hot, halo: halo };
+  return g;
+}
+// 地面预警圈（XZ 平面）
+export function createMeteorWarn() {
+  const A = meteorAssets();
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(A.warnRingGeo, A.warnRingMat);
+  ring.rotation.x = -Math.PI / 2;
+  const fill = new THREE.Mesh(A.warnFillGeo, A.warnFillMat);
+  fill.rotation.x = -Math.PI / 2;
+  fill.position.y = 0.002;
+  g.add(ring); g.add(fill);
+  g.userData = { ring: ring, fill: fill };
   return g;
 }
 
@@ -633,7 +677,7 @@ export function createAstraAura() {
 }
 
 // ============================================================
-// 3B 过场 / QTE / 星穹转场 DOM UI
+// 3B 过场 / 半血流星倒计时 / 星穹转场 DOM UI
 // ============================================================
 let ui3b = null;
 export function get3BUI() {
@@ -657,16 +701,21 @@ body.cine-3b #cosmicFade3B { display:none; }
 #cine3B .cap .ttl { font-weight:900; font-size:24px; letter-spacing:3px; color:#ffe9ff; text-shadow:2px 2px 0 #3b1766, -1px -1px 0 #3b1766; }
 #cine3B .sub { position:absolute; bottom:11.5%; left:50%; transform:translateX(-50%); color:#e8dcff; font-weight:800; font-size:16px; letter-spacing:1.5px; text-shadow:2px 2px 0 #120c2e; white-space:nowrap; }
 #cine3B .sub b { color:#ffdd3c; }
-#qte3B { position:absolute; left:50%; bottom:15%; transform:translateX(-50%); width:min(560px, 80%); padding:12px 18px 13px;
-  background:rgba(18,12,42,0.88); border:3px solid #ffd15c; border-radius:16px 10px 18px 11px; box-shadow:5px 5px 0 rgba(8,5,20,0.8); display:none; text-align:center; }
-#qte3B.show { display:block; }
-#qte3B .qt-title { color:#fff4d0; font-weight:900; font-size:20px; letter-spacing:1.5px; text-shadow:2px 2px 0 #2a145e; }
-#qte3B .qt-title kbd { display:inline-flex; align-items:center; justify-content:center; min-width:30px; height:27px; padding:0 8px; margin:0 4px; background:#ffdd3c; color:#1b2340; border:2px solid #1b2340; border-radius:7px; box-shadow:0 2px 0 #1b2340; font-family:inherit; font-weight:900; font-size:17px; letter-spacing:0; vertical-align:2px; }
-#qte3B .qt-bar { margin:8px auto 5px; height:16px; background:#2a1c5e; border:2px solid #120c2e; border-radius:999px; overflow:hidden; }
-#qte3B .qt-fill { height:100%; width:0%; background:linear-gradient(90deg, #ff7ad9, #ffe36b); transition:width .06s linear; }
-#qte3B .qt-tip { color:#cbb8ff; font-weight:800; font-size:13px; letter-spacing:1px; }
-#qte3B.fail { border-color:#ff6b6b; }
-#qte3B.ok { border-color:#7fe9a8; }
+#meteor3B { position:absolute; left:50%; bottom:14%; transform:translateX(-50%); width:min(480px, 82%); padding:10px 16px 11px;
+  background:rgba(22,12,44,0.9); border:3px solid #ff9a3c; border-radius:16px 10px 18px 11px; box-shadow:5px 5px 0 rgba(8,5,20,0.8); display:none; text-align:center; }
+#meteor3B.show { display:block; }
+#meteor3B .mt-title { color:#fff4d0; font-weight:900; font-size:19px; letter-spacing:1.5px; text-shadow:2px 2px 0 #2a145e; }
+#meteor3B .mt-title b { color:#ffdd3c; font-size:23px; }
+#meteor3B .mt-bar { margin:7px auto 5px; height:13px; background:#2a1c5e; border:2px solid #120c2e; border-radius:999px; overflow:hidden; }
+#meteor3B .mt-fill { height:100%; width:0%; background:linear-gradient(90deg, #ff7ad9, #ff9a3c, #ffe36b); transition:width .08s linear; }
+#meteor3B .mt-tip { color:#cbb8ff; font-weight:800; font-size:12.5px; letter-spacing:1px; }
+@media (max-width: 520px), (hover: none) and (max-width: 900px) {
+  /* 手机端：倒计时面板抬到方向键/摇杆上方，避免挡住闪避与普攻按钮 */
+  #meteor3B { bottom: 30%; width: 88%; padding: 7px 10px 8px; }
+  #meteor3B .mt-title { font-size: 16px; letter-spacing: 1px; }
+  #meteor3B .mt-title b { font-size: 19px; }
+  #meteor3B .mt-tip { font-size: 11px; letter-spacing: 0; white-space: normal; line-height: 1.35; }
+}
 `;
   document.head.appendChild(style);
   const stage = document.getElementById("stage") || document.body;
@@ -675,21 +724,21 @@ body.cine-3b #cosmicFade3B { display:none; }
   root.innerHTML =
     '<div id="cosmicFade3B"></div>' +
     '<div id="cine3B"><div class="bar top"></div><div class="bar bottom"></div>' +
-      '<div class="cap"><span class="kick">第 3 幕 · 星穹决战</span><span class="ttl">星穹之上 · Astra</span></div>' +
+      '<div class="cap"><span class="kick">星穹决战</span><span class="ttl">星穹之上 · Astra</span></div>' +
       '<div class="sub"></div>' +
     '</div>' +
-    '<div id="qte3B"><div class="qt-title"></div><div class="qt-bar"><div class="qt-fill"></div></div><div class="qt-tip">连点普攻（手机点右下角普攻键），把群星打回去！</div></div>';
+    '<div id="meteor3B"><div class="mt-title">全屏流星！坚持 <b class="mt-time">15.0</b> 秒</div>' +
+      '<div class="mt-bar"><div class="mt-fill"></div></div>' +
+      '<div class="mt-tip">看准地面预警圈，用闪避（Shift / 手机闪避键）穿过去！</div></div>';
   stage.appendChild(root);
   const fadeEl = root.querySelector("#cosmicFade3B");
   const cineEl = root.querySelector("#cine3B");
   const kickEl = root.querySelector("#cine3B .kick");
   const ttlEl = root.querySelector("#cine3B .ttl");
   const subEl = root.querySelector("#cine3B .sub");
-  const qteEl = root.querySelector("#qte3B");
-  const qTitle = qteEl.querySelector(".qt-title");
-  const qFill = qteEl.querySelector(".qt-fill");
-  const qTip = qteEl.querySelector(".qt-tip");
-  const tipDefault = qTip.textContent;
+  const meteorEl = root.querySelector("#meteor3B");
+  const mFill = meteorEl.querySelector(".mt-fill");
+  const mTime = meteorEl.querySelector(".mt-time");
   ui3b = {
     fade: function (on) { fadeEl.classList.toggle("show", !!on); },
     cine: function (on, kicker, title, sub) {
@@ -700,14 +749,10 @@ body.cine-3b #cosmicFade3B { display:none; }
       if (sub != null) subEl.innerHTML = sub;
     },
     cineSub: function (sub) { subEl.innerHTML = sub || ""; },
-    qte: function (on, ratio, title, state) {
-      qteEl.classList.toggle("show", !!on);
-      qteEl.classList.toggle("ok", state === "ok");
-      qteEl.classList.toggle("fail", state === "fail");
-      if (title != null) qTitle.innerHTML = title;
-      if (ratio != null) qFill.style.width = Math.max(0, Math.min(1, ratio)) * 100 + "%";
-      qTip.textContent = state === "ok" ? "群星被打回去了，Astra 受到反噬！"
-        : state === "fail" ? "没打回去……被群星轰中了！" : tipDefault;
+    meteor: function (on, ratio, remain) {
+      meteorEl.classList.toggle("show", !!on);
+      if (ratio != null) mFill.style.width = Math.max(0, Math.min(1, ratio)) * 100 + "%";
+      if (remain != null) mTime.textContent = remain;
     }
   };
   return ui3b;

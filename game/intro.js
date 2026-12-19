@@ -228,7 +228,7 @@ export function initMapIntro(world, ctx) {
       '</aside>' +
     '</div>' +
     '<div id="introUI">' +
-      '<div id="introBadge">第 1 幕 · 儿童公园门口</div>' +
+      '<div id="introBadge">儿童公园门口</div>' +
       '<button id="introSkip" class="s1-btn">跳过 ▶</button>' +
     '</div>';
   stage.appendChild(ui);
@@ -427,6 +427,7 @@ export function initMapIntro(world, ctx) {
     setBodyMode("mode-title");
     setCam(TITLE_CAM);
     window.STORY_ACTIVE = true;
+    audio.setBgm("bgm", { align: true }); // 重看开场回到标题：切回 8-bit 主菜单曲
     S.active = true;
     S.last = performance.now();
     requestAnimationFrame(loop);

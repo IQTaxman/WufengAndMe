@@ -3,6 +3,12 @@
  * 未来替换原创素材：改 manifest，或运行时调用
  *   window.getGameAudio().usePack("original")
  *   window.getGameAudio().setSources({ bgm: "...", hit: ["..."] }, { base: "", restart: true })
+ *
+ * 场景 BGM 切换（主菜单 ↔ 战斗 ↔ 结局）：
+ *   window.getGameAudio().setBgm("battle", { align: true });  // 切到战斗曲
+ *   window.getGameAudio().setBgm("bgm", { align: true });     // 切回主菜单 / 结局曲
+ *   align 会：1) 新曲从旧曲当前播放相位开始（按新曲时长取模），做到节拍对齐；
+ *             2) 双轨等功率交叉淡化，避免硬切的爆音与空拍。
  */
 (function () {
   function normalizePack(pack) {
@@ -28,11 +34,17 @@
   let activePackName = (window.AUDIO_PACK && packs[window.AUDIO_PACK]) ? window.AUDIO_PACK : (Object.keys(packs)[0] || "");
 
   let shared = null;
-  let bgmAudio = null;
+  // 双轨（A/B）：一轨是当前曲，(交叉淡化时)另一轨承载下一曲；切换完成后交换 active。
+  const bgmTracks = [];
+  let activeTrack = 0;
   let bgmVolume = 0.45, sfxVolume = 0.75;
   let bgmKey = "bgm";
-  const BGM_FADE_MS = 3000; // 进页面 / 恢复播放时 BGM 从 0 平滑渐入，避免突然满音量炸耳
+  const BGM_FADE_MS = 3000;   // 进页面 / 恢复播放时从 0 平滑渐入，避免突然满音量炸耳
+  const BGM_XFADE_MS = 1200;  // 场景切曲时两轨交叉淡化时长（≈0.7 小节）
   let bgmFadeTimer = null;
+  // 播放代次令牌：每次「开始播放 / 切曲 / 停播」自增。异步回调（play() 的 then、setInterval）
+  // 只在代次未变时生效，避免旧操作的迟到回调打断新操作（例如 unlock 后立即切曲的微任务竞态）。
+  let bgmEpoch = 0;
 
   function activePack() { return packs[activePackName] || normalizePack({}); }
   function absUrl(entry, pack) {
@@ -50,6 +62,12 @@
   function sameSrc(a, b) {
     try { return new URL(a, document.baseURI).href === new URL(b, document.baseURI).href; } catch (e) { return a === b; }
   }
+  function makeTrack() {
+    const a = new Audio();
+    a.loop = true;
+    a.preload = "auto";
+    return a;
+  }
 
   class GameAudio {
     constructor(opts) {
@@ -63,19 +81,19 @@
       this.unlocked = false;
       this._playBlocked = false;
       this.sfxVolume = sfxVolume;
-      if (!bgmAudio) {
-        bgmAudio = new Audio();
-        bgmAudio.loop = true;
-        bgmAudio.preload = "auto";
-      }
-      this.bgm = bgmAudio;
-      this.bgm.volume = 0; // 初始静音；真正开始播放时再渐入到 bgmVolume
+      if (!bgmTracks.length) { bgmTracks.push(makeTrack()); bgmTracks.push(makeTrack()); }
+      activeTrack = 0;
+      this.bgm = bgmTracks[0]; // 当前主轨（外部可监听 playing 等事件）
+      this.bgm.volume = 0;     // 初始静音；真正开始播放时再渐入到 bgmVolume
       this._bindUnlock();
       this._syncBgmSource(false);
     }
 
     get pack() { return activePackName; }
     get packLabel() { return activePack().label; }
+
+    _cur() { return bgmTracks[activeTrack]; }
+    _alt() { return bgmTracks[1 - activeTrack]; }
 
     _bindUnlock() {
       const unlock = () => {
@@ -93,22 +111,24 @@
 
     // 未处于渐入阶段且正在播放时，音量改动立即生效；暂停时保持 0，等 _playBgm 一起渐入
     _applyBgmTarget() {
-      if (this.enabled && !this.bgm.paused && !bgmFadeTimer) {
-        this.bgm.volume = Math.max(0, Math.min(1, bgmVolume));
+      const a = this._cur();
+      if (this.enabled && !a.paused && !bgmFadeTimer) {
+        a.volume = Math.max(0, Math.min(1, bgmVolume));
       }
     }
 
     _syncBgmSource(forceRestart) {
       const url = resolveUrls(bgmKey)[0] || "";
       if (!url) return;
-      const changed = !sameSrc(this.bgm.src, url);
+      const a = this._cur();
+      const changed = !sameSrc(a.src, url);
       if (!changed && !forceRestart) return;
-      const wasPlaying = !this.bgm.paused;
+      const wasPlaying = !a.paused;
       if (changed) {
-        this.bgm.src = url;
-        this.bgm.load();
+        a.src = url;
+        a.load();
       } else {
-        try { this.bgm.currentTime = 0; } catch (e) {}
+        try { a.currentTime = 0; } catch (e) {}
       }
       if (this.enabled && (this.unlocked || wasPlaying)) this._playBgm();
     }
@@ -119,20 +139,24 @@
       if (this.enabled) this._playBgm();
     }
 
-    _playBgm() {
-      const a = this.bgm;
+    _playBgm(fadeMs) {
+      const epoch = ++bgmEpoch;
+      const a = this._cur();
       this._clearBgmFade();
       this._playBlocked = false;
       a.volume = 0; // play() 生效前先归零，避免第一帧满音量
+      const dur = (fadeMs != null && fadeMs > 0) ? fadeMs : BGM_FADE_MS;
       const startFade = () => {
+        if (epoch !== bgmEpoch) return; // 已被后续播放 / 切曲取代
         if (!this.enabled) return;
         this._clearBgmFade();
         const t0 = performance.now();
         a.volume = 0;
         bgmFadeTimer = setInterval(() => {
+          if (epoch !== bgmEpoch) { this._clearBgmFade(); return; }
           if (!this.enabled) { this._clearBgmFade(); return; }
           if (a.paused) return; // 暂停期间不推进，恢复播放后接着淡入
-          const k = Math.min(1, (performance.now() - t0) / BGM_FADE_MS);
+          const k = Math.min(1, (performance.now() - t0) / dur);
           const e = k * k * (3 - 2 * k); // 平滑 S 形渐入
           a.volume = Math.max(0, Math.min(1, bgmVolume * e));
           if (k >= 1) {
@@ -151,9 +175,14 @@
       }
     }
 
+    _stopAll() {
+      bgmTracks.forEach(function (a) { try { a.pause(); } catch (e) {} });
+    }
+
     stopBgm() {
+      bgmEpoch++;
       this._clearBgmFade();
-      this.bgm.pause();
+      this._stopAll();
     }
 
     toggle() {
@@ -162,11 +191,98 @@
         this.unlocked = true;
         this._playBgm();
       } else {
+        bgmEpoch++;
         this._clearBgmFade();
         this._playBlocked = false;
-        this.bgm.pause();
+        this._stopAll();
       }
       return this.enabled;
+    }
+
+    // 场景切曲：双轨交叉淡化 + 相位对齐（主菜单 ↔ 战斗 ↔ 结局）
+    crossfadeTo(name, opts) {
+      const key = name || "bgm";
+      const url = resolveUrls(key)[0] || "";
+      if (!url) return false;
+      const epoch = ++bgmEpoch;
+      const cur = this._cur();
+      if (sameSrc(cur.src, url) && !(opts && opts.force)) return true; // 已经在放这首
+      const fadeMs = (opts && opts.fade != null) ? Math.max(120, opts.fade) : BGM_XFADE_MS;
+      const oldTime = (!cur.paused && !cur.ended) ? (cur.currentTime || 0) : 0;
+      bgmKey = key;
+
+      const next = this._alt();
+      this._clearBgmFade();
+      try { next.pause(); } catch (e) {}
+      next.volume = 0;
+      next.src = url;
+      next.load();
+
+      let started = false;
+      let fallbackTimer = null;
+      const startXfade = () => {
+        if (started) return;
+        if (epoch !== bgmEpoch) return; // 已被后续操作取代
+        started = true;
+        if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+        // 相位对齐：新曲从旧曲当前播放位置（按新曲时长取模）开始。
+        // 两曲同为 140 BPM / 4/4 且各为整小节长度，取模后仍落在同一拍点，切换处节拍无缝。
+        let startAt = 0;
+        if (oldTime > 0) {
+          const nd = next.duration;
+          startAt = (nd && isFinite(nd) && nd > 0) ? (oldTime % nd) : oldTime;
+          if (!isFinite(startAt) || startAt < 0) startAt = 0;
+        }
+        try { next.currentTime = startAt; } catch (e) {}
+        next.volume = 0;
+        const p = next.play();
+        const runFade = () => {
+          if (epoch !== bgmEpoch) return;
+          this._clearBgmFade();
+          const t0 = performance.now();
+          const fromVol = cur.volume;
+          const fadeOutCur = (cur !== next) && !cur.paused;
+          bgmFadeTimer = setInterval(() => {
+            if (epoch !== bgmEpoch) { this._clearBgmFade(); return; }
+            if (!this.enabled) { this._clearBgmFade(); try { next.pause(); } catch (e) {} return; }
+            const k = Math.min(1, (performance.now() - t0) / fadeMs);
+            const e = k * k * (3 - 2 * k);
+            next.volume = Math.max(0, Math.min(1, bgmVolume * e));
+            if (fadeOutCur) cur.volume = Math.max(0, Math.min(1, fromVol * (1 - e)));
+            if (k >= 1) {
+              next.volume = Math.max(0, Math.min(1, bgmVolume));
+              if (cur !== next) { try { cur.pause(); cur.currentTime = 0; } catch (e) {} cur.volume = 0; }
+              activeTrack = (next === bgmTracks[1]) ? 1 : 0;
+              this.bgm = next;
+              this._clearBgmFade();
+            }
+          }, 40);
+        };
+        if (p && typeof p.then === "function") {
+          p.then(runFade).catch(() => {
+            // 自动播放被拦截：直接把主轨切到新曲，等下次用户操作时再播放
+            if (epoch !== bgmEpoch) return;
+            if (cur !== next) { try { cur.pause(); } catch (e) {} cur.volume = 0; }
+            activeTrack = (next === bgmTracks[1]) ? 1 : 0;
+            this.bgm = next;
+            this._playBlocked = true;
+          });
+        } else {
+          runFade();
+        }
+      };
+
+      if (next.readyState >= 1 && isFinite(next.duration) && next.duration > 0) {
+        startXfade();
+      } else {
+        next.addEventListener("loadedmetadata", startXfade, { once: true });
+        fallbackTimer = setTimeout(startXfade, 2200); // 兜底：metadata 迟迟不来也尝试交叉
+      }
+      // 交叉期间保持旧轨继续出声，避免淡入尚未就绪时出现空拍
+      if (this.enabled && this.unlocked && cur.paused && oldTime >= 0) {
+        const pr = cur.play(); if (pr && pr.catch) pr.catch(function () {});
+      }
+      return true;
     }
 
     sfx(name) {
@@ -225,9 +341,11 @@
       return this;
     }
 
-    setBgm(name) {
+    // 切 BGM 槽位：opts.align / opts.crossfade 时做相位对齐的交叉淡化；否则沿用硬切换
+    setBgm(name, opts) {
       const key = name || "bgm";
       if (!resolveUrls(key).length) return false;
+      if (opts && (opts.align || opts.crossfade)) return this.crossfadeTo(key, opts);
       bgmKey = key;
       this._syncBgmSource(true);
       return true;

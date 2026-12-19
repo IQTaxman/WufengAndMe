@@ -1,0 +1,54 @@
+{
+  "file": "dadn-me-matsuri-loop.ogg",
+  "format": "OGG Vorbis",
+  "sample_rate": 48000,
+  "channels": 2,
+  "bit_depth": null,
+  "duration_seconds": 85.714,
+  "total_samples": 4114286,
+  "loop": {
+    "mode": "seamless",
+    "start_sample": 0,
+    "end_sample": 4114286,
+    "start_seconds": 0.0,
+    "end_seconds": 85.714,
+    "crossfade_seconds": 1.7143,
+    "source_start_seconds": 0.0,
+    "note": "整段普通循环播放：不要设循环起点/终点。文件头 1.71 秒已把尾段等功率淡入，首尾相接处无跳变，引擎不需要再做交叉淡化。"
+  },
+  "tempo": {
+    "bpm": 140.0,
+    "time_signature": "4/4",
+    "bars": 50.0,
+    "beat_seconds": 0.4286,
+    "bar_seconds": 1.7143
+  },
+  "loudness": {
+    "peak": 1.0116,
+    "peak_dbfs": 0.1,
+    "rms": 0.1385,
+    "rms_dbfs": -17.2,
+    "clipped_samples": 2,
+    "note": "检查峰值后导入总线留 -1~-3dB 余量。"
+  },
+  "source": {
+    "model": "yue2_3b_int8_convrot",
+    "seed": 42,
+    "steps": 32,
+    "cfg_scale": 1.0,
+    "mode": "full",
+    "temperature": 0.5,
+    "raw_seconds": 88.88,
+    "reference_audio": "D:/LLM/DIRT/projects-cover/dadn-me/tmp/reference-90.wav",
+    "prompt": "same melody, chord progression and arrangement structure as the reference instrumental, Japanese matsuri hayashi festival band, taiko drums, shamisen, shinobue flute, kane bells, lively village festival, heroic adventure mood, traditional Japanese rhythm, clean modern production, 140 BPM, instrumental only, no vocals",
+    "generated": "try-wafu-matsuri/dadn-me-90-wafu-matsuri.flac",
+    "workflow": "projects-cover/comfy-workflow.json"
+  },
+  "engine_notes": [
+    "OGG 按 0 ~ 4114286 采样循环；若引擎按秒填，用 0 ~ 85.714 秒。",
+    "Unity 用 Load Type = Decompress On Load；Compressed In Memory 按帧对齐，接缝可能有咔哒声。",
+    "Godot 导入后 loop mode = Forward，loop begin = 0，loop end = 4114286（按采样填）。",
+    "文件头 1.71 秒是交叉淡化区，不是干净的第一小节；不要再做引擎端交叉淡化。",
+    "节拍网格以 t=0 为第 1 小节第 1 拍：第 n 小节起点 = (n-1) * 1.7143 秒。"
+  ]
+}
