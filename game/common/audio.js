@@ -31,6 +31,8 @@
   let bgmAudio = null;
   let bgmVolume = 0.45, sfxVolume = 0.75;
   let bgmKey = "bgm";
+  const BGM_FADE_MS = 3000; // 进页面 / 恢复播放时 BGM 从 0 平滑渐入，避免突然满音量炸耳
+  let bgmFadeTimer = null;
 
   function activePack() { return packs[activePackName] || normalizePack({}); }
   function absUrl(entry, pack) {
@@ -59,6 +61,7 @@
       sfxVolume = opts.sfxVolume != null ? opts.sfxVolume : pack.sfxVolume;
       this.enabled = true;
       this.unlocked = false;
+      this._playBlocked = false;
       this.sfxVolume = sfxVolume;
       if (!bgmAudio) {
         bgmAudio = new Audio();
@@ -66,7 +69,7 @@
         bgmAudio.preload = "auto";
       }
       this.bgm = bgmAudio;
-      this.bgm.volume = bgmVolume;
+      this.bgm.volume = 0; // 初始静音；真正开始播放时再渐入到 bgmVolume
       this._bindUnlock();
       this._syncBgmSource(false);
     }
@@ -75,9 +78,24 @@
     get packLabel() { return activePack().label; }
 
     _bindUnlock() {
-      const unlock = () => this.unlock();
+      const unlock = () => {
+        if (!this.unlocked) { this.unlock(); return; }
+        // 首次 play() 若被浏览器自动播放策略拦截，下一次用户操作时重试（仍从 0 渐入）
+        if (this.enabled && this._playBlocked) this._playBgm();
+      };
       window.addEventListener("pointerdown", unlock, { passive: true });
       window.addEventListener("keydown", unlock);
+    }
+
+    _clearBgmFade() {
+      if (bgmFadeTimer) { clearInterval(bgmFadeTimer); bgmFadeTimer = null; }
+    }
+
+    // 未处于渐入阶段且正在播放时，音量改动立即生效；暂停时保持 0，等 _playBgm 一起渐入
+    _applyBgmTarget() {
+      if (this.enabled && !this.bgm.paused && !bgmFadeTimer) {
+        this.bgm.volume = Math.max(0, Math.min(1, bgmVolume));
+      }
     }
 
     _syncBgmSource(forceRestart) {
@@ -102,11 +120,39 @@
     }
 
     _playBgm() {
-      const p = this.bgm.play();
-      if (p && p.catch) p.catch(() => {});
+      const a = this.bgm;
+      this._clearBgmFade();
+      this._playBlocked = false;
+      a.volume = 0; // play() 生效前先归零，避免第一帧满音量
+      const startFade = () => {
+        if (!this.enabled) return;
+        this._clearBgmFade();
+        const t0 = performance.now();
+        a.volume = 0;
+        bgmFadeTimer = setInterval(() => {
+          if (!this.enabled) { this._clearBgmFade(); return; }
+          if (a.paused) return; // 暂停期间不推进，恢复播放后接着淡入
+          const k = Math.min(1, (performance.now() - t0) / BGM_FADE_MS);
+          const e = k * k * (3 - 2 * k); // 平滑 S 形渐入
+          a.volume = Math.max(0, Math.min(1, bgmVolume * e));
+          if (k >= 1) {
+            a.volume = Math.max(0, Math.min(1, bgmVolume));
+            this._clearBgmFade();
+          }
+        }, 40);
+      };
+      const p = a.play();
+      if (p && typeof p.then === "function") {
+        p.then(startFade).catch(() => {
+          if (a.paused) { a.volume = 0; this._playBlocked = true; }
+        });
+      } else {
+        startFade();
+      }
     }
 
     stopBgm() {
+      this._clearBgmFade();
       this.bgm.pause();
     }
 
@@ -116,6 +162,8 @@
         this.unlocked = true;
         this._playBgm();
       } else {
+        this._clearBgmFade();
+        this._playBlocked = false;
         this.bgm.pause();
       }
       return this.enabled;
@@ -157,7 +205,7 @@
         const pack = activePack();
         bgmVolume = pack.bgmVolume;
         sfxVolume = pack.sfxVolume;
-        this.bgm.volume = bgmVolume;
+        this._applyBgmTarget();
         this.sfxVolume = sfxVolume;
       }
       this._syncBgmSource(true);
@@ -187,7 +235,7 @@
 
     setVolumes(opts) {
       if (!opts) return this;
-      if (opts.bgm != null) { bgmVolume = opts.bgm; this.bgm.volume = bgmVolume; }
+      if (opts.bgm != null) { bgmVolume = opts.bgm; this._applyBgmTarget(); }
       if (opts.sfx != null) { sfxVolume = opts.sfx; this.sfxVolume = sfxVolume; }
       return this;
     }

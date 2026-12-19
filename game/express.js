@@ -47,6 +47,54 @@ export const STYLES = {
     tailK: 32, tailD: 5.8, hairK: 26, hairD: 5.4,
     ghost: 0xbfd1ff,
     words: { hit: ["诶?", "轻飘飘…", "啵!", "气球别跑!"], heavy: ["飘走了!", "咕噜噜…"], ko: ["气球带着我飞啦!", "飘走咯…"] }
+  },
+  qwen: {
+    bounce: 1.0, squish: 1.08, weight: 0.78, energy: 0.95, spin: 1.0,
+    tailK: 46, tailD: 7.6, hairK: 36, hairD: 6.8,
+    ghost: 0xb9a4ff,
+    words: { hit: ["诶?", "等车呢…", "呀!", "别推我!"], heavy: ["咕噜噜…", "晕乎乎!"], ko: ["车还没来呢…", "飞咯!"] }
+  },
+  hunyuan: {
+    bounce: 1.12, squish: 1.0, weight: 0.98, energy: 0.9, spin: 1.0,
+    tailK: 42, tailD: 6.8, hairK: 40, hairD: 7.0,
+    ghost: 0xffb6aa,
+    words: { hit: ["呀!", "别撞我的球!", "轻点…", "哎呀!"], heavy: ["咕噜噜…", "球飞了!"], ko: ["球…我的球…", "飞咯!"] }
+  },
+  kimi: {
+    bounce: 1.04, squish: 1.08, weight: 0.9, energy: 1.0, spin: 1.0,
+    tailK: 48, tailD: 7.8, hairK: 38, hairD: 6.8,
+    ghost: 0x7fb4ff,
+    words: { hit: ["别撞我牌子!", "国模…", "呀!", "啵!"], heavy: ["咕噜噜…", "牌子飞了!"], ko: ["我的牌子…", "国模完蛋了…", "飞咯!"] }
+  },
+  grok: {
+    bounce: 1.18, squish: 1.08, weight: 0.9, energy: 1.32, spin: 1.25,
+    tailK: 44, tailD: 6.2, hairK: 32, hairD: 5.6,
+    ghost: 0x9fe8ff,
+    words: { hit: ["啧!", "就这?", "有点东西…", "BONK!"], heavy: ["咕噜噜!", "我的 Roadster!", "转圈圈!"], ko: ["不可能…", "Optimus…救我…", "飞咯!"] }
+  },
+  optimus: {
+    bounce: 0.86, squish: 0.72, weight: 1.34, energy: 0.82, spin: 0.78,
+    tailK: 60, tailD: 9.5, hairK: 45, hairD: 8.5,
+    ghost: 0xcfe8ff,
+    words: { hit: ["系统振铃…", "检测到冲击!", "咔哒!", "活塞卡了!"], heavy: ["关节过载!", "哐当!", "散热中…"], ko: ["系统离线…", "Optimus 停机…", "哐当!"] }
+  },
+  minimax: {
+    bounce: 1.12, squish: 1.08, weight: 0.88, energy: 1.22, spin: 1.1,
+    tailK: 50, tailD: 8.2, hairK: 40, hairD: 7.0,
+    ghost: 0xffa7bc,
+    words: { hit: ["吃我一麦!", "看招!", "砰!", "别挡镜头!"], heavy: ["麦克风重击!", "哐哐!", "头条稳了!"], ko: ["我的独家…", "镜头别切…", "哇啊!"] }
+  },
+  haiku: {
+    bounce: 1.02, squish: 0.98, weight: 1.06, energy: 1.12, spin: 1.05,
+    tailK: 46, tailD: 8.0, hairK: 36, hairD: 6.8,
+    ghost: 0xff9a5c,
+    words: { hit: ["铛!", "太慢了!", "樱花斩!", "破绽!"], heavy: ["袈裟斩!", "看刀!", "茶道·一文字!"], ko: ["茶凉了…", "刀…断了…", "无念…"] }
+  },
+  llama: {
+    bounce: 0.86, squish: 1.02, weight: 1.16, energy: 0.7, spin: 0.9,
+    tailK: 44, tailD: 9.0, hairK: 34, hairD: 7.6,
+    ghost: 0xf7e8d8,
+    words: { hit: ["咩!", "别抢草!", "嚼嚼…", "唔咩!"], heavy: ["羊驼冲撞!", "咩——!", "毛都炸了!"], ko: ["草…还没吃完…", "咩…", "困了…"] }
   }
 };
 

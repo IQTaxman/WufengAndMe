@@ -8,9 +8,19 @@ import { buildMapExt } from "./map_ext.js";
 const GX = -7.5;                       // 公园门口区域在主地图里的 x 中心
 const CAR_Z = 0.45, CAR_Y = 0.075;
 const CAR_PARK = GX - 0.78;            // 车停在门口的位置（标题页也停这）
-const LAND = new THREE.Vector3(GX + 1.46, 0.075, 1.1); // 下车落点（车头右前方路面）
-const FISH_SEAT = new THREE.Vector3(-0.56, 0.06, 0.05);
-const LIANG_SEAT = new THREE.Vector3(0.1, 0.3, -0.1);
+// 大肥鱼下车后站定的位置（车头右前方路面）；主游戏也从这里开始，不再二次挪位
+export const INTRO_SPAWN = { x: GX + 1.8, z: 1.1 };
+// 1A 开场机位（main.js 的 STAGE_CAM["1A"] 共用同一定义，Intro 结束时镜头已在这里，不跳镜）
+export const INTRO_CAM_1A = { x: -3.95, y: 3.0, z: 6.2, lx: -3.95, ly: 0.35, lz: 0.2, fov: 32 };
+const LAND = new THREE.Vector3(INTRO_SPAWN.x, 0.075, INTRO_SPAWN.z);
+// 车内座位（相对 carGroup）：后排近侧副驾位给大肥鱼、前排远侧驾驶位留给梁武锋
+const FISH_SEAT = new THREE.Vector3(-0.48, 0.24, 0.24);
+const LIANG_SEAT = new THREE.Vector3(0.12, 0.144, -0.24);
+const LIANG_SCALE = 0.84;
+// 车门 / 下车时间轴（秒）
+const CAR_DOOR_MAX = 1.05;
+const DOOR_OPEN_DUR = 0.52, EXIT_START = 0.46, STEP_END = 0.86, EXIT_END = 1.68;
+const DOOR_CLOSE_AT = 1.74, DOOR_CLOSE_DUR = 0.36, EXIT_TOTAL = 2.12;
 // 公园布景（gateSet）草皮最左缘的局部坐标 → 世界 x（转场时戈壁在它左边被裁掉）
 const PARK_LEFT_LOCAL = -7.75;
 const PARK_LEFT = GX + PARK_LEFT_LOCAL;
@@ -21,8 +31,8 @@ const SETTLE_T = 0.45;                 // 停稳后到下车前的缓冲（秒�
 // 标题页和 Intro 共用同一机位（车的位置/大小完全一致）
 const TITLE_CAM = { x: GX + 0.35, y: 1.95, z: 7.9, lx: GX + 0.35, ly: 1.0, lz: 0.4, fov: 33 };
 const GATE_CAM = TITLE_CAM;
-// 交给主游戏时的机位（与 main.js 的斜俯视跟随相机一致：pw=-6.04 → camX=-5.54）
-const GAME_CAM_GATE = { x: LAND.x + 0.5, y: 3.0, z: 6.2, lx: LAND.x + 0.5, ly: 0.35, lz: 0.2, fov: 32 };
+// 交给主游戏时的机位：与 main.js 的 1A 固定机位完全一致
+const GAME_CAM_GATE = INTRO_CAM_1A;
 
 const style = document.createElement("style");
 style.textContent = `
@@ -37,6 +47,44 @@ body.mode-title #floats, body.mode-intro #floats { display: none !important; }
   box-shadow: 7px 7px 0 #1b2340; cursor: pointer; transition: transform .09s ease, background .12s; }
 #startBtn:hover { background: #ffe97a; transform: translateX(-50%) rotate(-2.4deg) translateY(-3px) scale(1.04); }
 #startBtn:active { transform: translateX(-50%) translateY(3px); box-shadow: 3px 3px 0 #1b2340; }
+#pcStart { position: absolute; left: 50%; bottom: calc(7.4% + 8px); transform: translateX(-50%); display: none; gap: 24px; align-items: stretch; pointer-events: none; z-index: 2; }
+.start-key-btn { pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 10px 20px 11px;
+  font-family: inherit; color: #1b2340; background: #ffdd3c; border: 5px solid #1b2340;
+  border-radius: 22px 13px 24px 12px / 13px 22px 12px 24px; box-shadow: 7px 7px 0 #1b2340; cursor: pointer;
+  transform: rotate(-1.4deg); transition: transform .09s ease, background .12s; }
+.start-key-btn + .start-key-btn { background: #bfeaff; transform: rotate(1.3deg); }
+.start-key-btn:hover { background: #ffe97a; transform: rotate(-2.3deg) translateY(-4px) scale(1.035); }
+.start-key-btn + .start-key-btn:hover { background: #dcf4ff; transform: rotate(2deg) translateY(-4px) scale(1.035); }
+.start-key-btn:active, .start-key-btn + .start-key-btn:active { transform: translateY(3px); box-shadow: 3px 3px 0 #1b2340; }
+.sk-main { display: flex; align-items: center; gap: 7px; font-weight: 900; font-size: 25px; letter-spacing: 3px; line-height: 1; white-space: nowrap; }
+.sk-pre { font-size: 19px; letter-spacing: 1px; }
+.sk-main kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 36px; padding: 0 7px;
+  font-family: inherit; font-weight: 900; font-size: 24px; letter-spacing: 0; color: #1b2340; background: #fffdf7;
+  border: 3px solid #1b2340; border-radius: 9px; box-shadow: 0 3px 0 #1b2340; }
+.sk-keys { display: flex; align-items: center; gap: 3px; flex-wrap: nowrap; white-space: nowrap; }
+.sk-keys kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 21px; height: 21px; padding: 0 5px;
+  font-family: inherit; font-weight: 900; font-size: 12px; line-height: 1; color: #1b2340; background: #fffdf7;
+  border: 2px solid #1b2340; border-radius: 5px; box-shadow: 0 2px 0 #1b2340; }
+/* 标准键盘小布局：W 在 S 正上方，↑ 在 ↓ 正上方（上排中列 + 下排三列） */
+.sk-pad { display: grid; grid-template-columns: repeat(3, 21px); grid-template-rows: repeat(2, 19px); gap: 2px 3px; align-items: center; justify-items: center; }
+.sk-pad kbd { width: 21px; min-width: 21px; height: 19px; padding: 0; font-size: 11.5px; box-shadow: 0 2px 0 #1b2340; }
+.sk-pad kbd:nth-child(1) { grid-column: 2; grid-row: 1; }
+.sk-pad kbd:nth-child(2) { grid-column: 1; grid-row: 2; }
+.sk-pad kbd:nth-child(3) { grid-column: 2; grid-row: 2; }
+.sk-pad kbd:nth-child(4) { grid-column: 3; grid-row: 2; }
+.sk-dash { margin: 0 3px; font-weight: 900; font-size: 13px; color: #2b3a5e; }
+@media (hover: hover) and (pointer: fine) {
+  #startBtn { display: none; }
+  #pcStart { display: flex; }
+  #titleTip { bottom: 1.4%; }
+}
+@media (max-width: 1180px) and (hover: hover) and (pointer: fine) {
+  #titleCredits { bottom: calc(8% + 116px); }
+  #pcStart { gap: 14px; }
+  .start-key-btn { padding: 8px 12px 9px; }
+  .sk-main { font-size: 22px; }
+  .sk-main kbd { min-width: 34px; height: 31px; font-size: 21px; }
+}
 #titleTip { position: absolute; left: 50%; bottom: 3.2%; transform: translateX(-50%); font-weight: 800; font-size: 16px; letter-spacing: 2px;
   color: #fffdf7; text-shadow: 2px 2px 0 #1b2340, -2px -2px 0 #1b2340, 2px -2px 0 #1b2340, -2px 2px 0 #1b2340; white-space: nowrap; }
 #titleCredits { position: absolute; right: 18px; bottom: 44px; width: 288px; padding: 10px 14px 11px; z-index: 4;
@@ -97,6 +145,7 @@ export function initMapIntro(world, ctx) {
   const liang = createVoxelLiang();
   liang.group.position.copy(LIANG_SEAT);
   liang.group.rotation.y = 0.82;
+  liang.group.scale.setScalar(LIANG_SCALE);
   carGroup.add(liang.group);
 
   // 眼镜反光星
@@ -158,14 +207,24 @@ export function initMapIntro(world, ctx) {
   ui.id = "mapUI";
   ui.innerHTML =
     '<div id="titleScreen">' +
-      '<button id="startBtn">开始游戏 ▶</button>' +
+      '<button id="startBtn" type="button">开始游戏 ▶</button>' +
+      '<div id="pcStart" aria-label="PC 开始游戏">' +
+        '<button id="startBtnJ" class="start-key-btn" type="button">' +
+          '<span class="sk-main"><span class="sk-pre">按</span><kbd>J</kbd><span>开始游戏</span></span>' +
+          '<span class="sk-keys"><span class="sk-pad"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span class="sk-dash">-</span><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd></span>' +
+        '</button>' +
+        '<button id="startBtnZ" class="start-key-btn" type="button">' +
+          '<span class="sk-main"><span class="sk-pre">按</span><kbd>Z</kbd><span>开始游戏</span></span>' +
+          '<span class="sk-keys"><span class="sk-pad"><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></span><span class="sk-dash">-</span><kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd></span>' +
+        '</button>' +
+      '</div>' +
       '<div id="titleTip">梁武锋开着菲亚特，带大肥鱼去儿童公园 · 体素版</div>' +
       '<aside id="titleCredits" aria-label="借物表">' +
         '<div class="tc-title">借物表</div>' +
         '<div class="tc-row"><b>原作</b>狂扁小朋友</div>' +
         '<div class="tc-row"><b>部分3D模型</b><a href="https://space.bilibili.com/3747560994900534" target="_blank" rel="noopener noreferrer">喵了个猫了个咪了个猫</a></div>' +
         '<div class="tc-row"><b>AI娘设定</b><a href="https://space.bilibili.com/4168597" target="_blank" rel="noopener noreferrer">ZipZipPipe</a></div>' +
-        '<div class="tc-row"><b>音效 / BGM</b>原版《狂扁小朋友》</div>' +
+        '<div class="tc-row"><b>音效 / BGM</b>原版音效 · 8-bit 循环 BGM</div>' +
       '</aside>' +
     '</div>' +
     '<div id="introUI">' +
@@ -203,13 +262,25 @@ export function initMapIntro(world, ctx) {
     if (m) document.body.classList.add(m);
   }
 
+  function resetPlayerLimbs() {
+    ["armA", "armB", "forearmA", "forearmB", "footA", "footB", "shinA", "shinB"].forEach(function (n) {
+      if (playerCh[n]) playerCh[n].rotation.set(0, 0, 0);
+    });
+    if (playerCh.head) playerCh.head.rotation.set(0, 0, 0);
+    if (playerCh.tail) playerCh.tail.rotation.set(0, 0, 0);
+    if (playerCh.hairback) playerCh.hairback.rotation.set(0, 0, 0);
+    if (playerCh.tailL) playerCh.tailL.rotation.set(0, 0, 0);
+    if (playerCh.tailR) playerCh.tailR.rotation.set(0, 0, 0);
+  }
   function resetPlayerCarPose() {
     playerCh.root.position.copy(FISH_SEAT);
+    playerCh.root.scale.setScalar(1);
     playerCh.root.rotation.set(0, 0, 0);
-    playerCh.yaw.rotation.set(0, 0.36, 0);
+    playerCh.yaw.rotation.set(0, 0.1, 0); // 坐车时略朝镜头，侧窗里能看到脸
     playerCh.tilt.rotation.set(0, 0, 0);
     playerCh.rig.position.set(0, 0, 0);
     playerCh.rig.scale.set(1, 1, 1);
+    resetPlayerLimbs();
     playerCh.setFace("open");
   }
   function attachPlayerToCar() {
@@ -254,28 +325,22 @@ export function initMapIntro(world, ctx) {
     world.parkGroup.visible = true;
     if (world.foreground) world.foreground.visible = false;
     applyParkOffset(S.arriveW);
+    // 鹈鹕骑士跟着公园一起从右侧滑入，1A 开局时已经在场骑车
+    if (window.__beginIntroAmbient) window.__beginIntroAmbient();
   }
 
-  function startHop() {
-    // 从车侧跳下车（起点在车外侧，避免被车身挡住）
-    const wp = new THREE.Vector3(CAR_PARK + FISH_SEAT.x, LAND.y, CAR_Z + 1.05);
-    carGroup.remove(playerCh.root);
-    scene.add(playerCh.root);
-    playerCh.root.visible = true;
-    playerCh.root.position.copy(wp);
-    playerCh.root.rotation.set(0, 0, 0);
-    playerCh.yaw.rotation.set(0, 0.48, 0);
-    playerCh.tilt.rotation.set(0, 0, 0);
-    playerCh.rig.position.set(0, 0, 0);
-    playerCh.rig.scale.set(1, 1, 1);
-    playerCh.setFace("happy");
-    S.hopFrom.copy(wp);
-    S.hopK = 0; S.hopDone = false; S.landT = 0;
-    S.mode = "hop"; S.modeT = 0;
-    audio.sfx("jump");
-    for (let i = 0; i < 5; i++) {
-      spawnPuff(wp.x + (i - 2) * 0.1, wp.y + 0.1, wp.z, (i - 2) * 0.25, 0.4, 0.2, 0.1, 0xf1ead8);
-    }
+  function easeOutBack(k) {
+    const c = 1.15, x = Math.max(0, Math.min(1, k)) - 1;
+    return 1 + (c + 1) * x * x * x + c * x * x;
+  }
+  function startDoorOpen() {
+    S.mode = "door"; S.modeT = 0;
+    S.doorExited = false; S.doorLanded = false; S.doorLandT = 0;
+    if (fiat.door) fiat.door.rotation.y = 0;
+    // 座位 → 打开的后门外落脚点 → 车头右前方 LAND
+    S.doorStep = new THREE.Vector3(CAR_PARK + FISH_SEAT.x - 0.08, LAND.y, CAR_Z + 0.94);
+    S.doorMid = new THREE.Vector3((S.doorStep.x + LAND.x) / 2 - 0.15, LAND.y, LAND.z + 0.42);
+    audio.sfx("pop");
   }
 
   let leaveCarHidden = false;
@@ -291,12 +356,14 @@ export function initMapIntro(world, ctx) {
       carGroup.remove(playerCh.root);
       scene.add(playerCh.root);
     }
-    playerCh.root.position.set(LAND.x, LAND.y, 0);
+    playerCh.root.position.set(LAND.x, LAND.y, LAND.z);
+    playerCh.root.scale.setScalar(1);
     playerCh.root.rotation.set(0, 0, 0);
     playerCh.tilt.rotation.set(0, 0, 0);
     playerCh.rig.position.set(0, 0, 0);
     playerCh.rig.scale.set(1, 1, 1);
     playerCh.yaw.rotation.set(0, Math.PI / 2 - 0.36, 0);
+    resetPlayerLimbs();
     playerCh.setFace("open");
   }
 
@@ -334,6 +401,9 @@ export function initMapIntro(world, ctx) {
     fiat.wheels.forEach(function (w) { w.rotation.z = 0; });
     liang.group.position.copy(LIANG_SEAT);
     liang.group.rotation.y = 0.82;
+    liang.group.scale.setScalar(LIANG_SCALE);
+    if (fiat.door) fiat.door.rotation.y = 0;
+    S.doorExited = false; S.doorLanded = false; S.doorLandT = 0;
     glint.scale.setScalar(0.001);
     attachPlayerToCar();
     // 布景：只显示戈壁卷轴 + 标题文字
@@ -363,11 +433,13 @@ export function initMapIntro(world, ctx) {
   }
 
   // ---------- 按钮 / 输入 ----------
-  startBtn.addEventListener("click", function (ev) { ev.stopPropagation(); startGame(); });
+  [startBtn, ui.querySelector("#startBtnJ"), ui.querySelector("#startBtnZ")].forEach(function (btn) {
+    if (btn) btn.addEventListener("click", function (ev) { ev.stopPropagation(); startGame(); });
+  });
   btnSkip.addEventListener("click", function (ev) { ev.stopPropagation(); audio.unlock(); finishIntro(); });
   window.addEventListener("keydown", function (ev) {
     if (!S.active) return;
-    if (S.mode === "title" && (ev.code === "Space" || ev.code === "Enter")) {
+    if (S.mode === "title" && (ev.code === "Space" || ev.code === "Enter" || ev.code === "KeyJ" || ev.code === "KeyZ")) {
       ev.preventDefault(); startGame();
     } else if (S.mode !== "title" && ev.code === "Escape") {
       ev.preventDefault(); finishIntro();
@@ -443,49 +515,115 @@ export function initMapIntro(world, ctx) {
     idleInCar("open");
     liang.head.rotation.x = Math.sin(S.t * 1.6) * 0.012;
     gateSet.update(S.t);
-    if (S.settleT >= SETTLE_T) startHop();
+    if (S.settleT >= SETTLE_T) startDoorOpen();
   }
 
-  function updateHop(dt) {
-    if (!S.hopDone) {
-      S.hopK += dt / 0.92;
-      const k = clamp01(S.hopK);
-      const e = smooth(k);
-      playerCh.root.position.set(
-        lerp(S.hopFrom.x, LAND.x, e),
-        lerp(S.hopFrom.y, LAND.y, e) + Math.sin(Math.PI * k) * 0.92,
-        lerp(S.hopFrom.z, LAND.z, e)
-      );
-      playerCh.tilt.rotation.z = -k * Math.PI * 2;
-      playerCh.yaw.rotation.y = 0.48 - k * 0.1;
-      if (S.hopK >= 1) {
-        S.hopDone = true; S.landT = 0;
-        playerCh.root.position.copy(LAND);
-        playerCh.tilt.rotation.z = 0;
-        S.shake = 0.6;
-        audio.sfx("pop"); audio.sfx("stun");
-        for (let i = 0; i < 8; i++) {
-          const a = (i / 8) * Math.PI * 2;
-          spawnPuff(LAND.x + Math.cos(a) * 0.16, LAND.y + 0.06, LAND.z + Math.sin(a) * 0.1, Math.cos(a) * 0.8, 0.35, Math.sin(a) * 0.5, 0.11, 0xf1ead8);
-        }
-      }
-    } else {
-      S.landT += dt;
-      const sq = Math.max(0, 1 - S.landT / 0.24);
-      playerCh.rig.scale.set(1 + sq * 0.2, 1 - sq * 0.24, 1 + sq * 0.2);
-      playerCh.tilt.rotation.z = Math.sin(S.t * 3.4) * 0.035;
-      if (playerCh.head) playerCh.head.rotation.z = Math.sin(S.t * 2.6) * 0.04;
-      if (playerCh.tail) playerCh.tail.rotation.z = Math.sin(S.t * 6.2) * 0.2;
-      if (S.landT > 0.42) startLeave();
-    }
+  function updateDoorExit(dt) {
+    const t = S.modeT;
+    // 车门：打开带一点过冲；大肥鱼落地后自动关上
+    let ang = CAR_DOOR_MAX * Math.min(1.06, easeOutBack(clamp01(t / DOOR_OPEN_DUR)));
+    if (t >= DOOR_CLOSE_AT) ang = CAR_DOOR_MAX * (1 - smooth(clamp01((t - DOOR_CLOSE_AT) / DOOR_CLOSE_DUR)));
+    if (fiat.door) fiat.door.rotation.y = ang;
+    // 车身轻微下沉回弹
+    const dip = Math.sin(clamp01(t / 1.7) * Math.PI) * 0.012;
+    carGroup.position.set(CAR_PARK, CAR_Y - dip + Math.sin(t * 20) * 0.004 * Math.exp(-t * 2) * (1 - Math.exp(-t * 10)), CAR_Z);
+    carGroup.rotation.z = -dip * 0.55;
     const sh = S.shake;
     setCam({
-      x: GATE_CAM.x + (sh ? Math.sin(S.t * 61) * 0.06 * sh : 0),
-      y: GATE_CAM.y + (sh ? Math.sin(S.t * 47 + 1) * 0.05 * sh : 0),
+      x: GATE_CAM.x + (sh ? Math.sin(S.t * 61) * 0.05 * sh : 0),
+      y: GATE_CAM.y + (sh ? Math.sin(S.t * 47 + 1) * 0.04 * sh : 0),
       z: GATE_CAM.z, lx: GATE_CAM.lx, ly: GATE_CAM.ly, lz: GATE_CAM.lz, fov: GATE_CAM.fov
     });
     liang.head.rotation.x = Math.sin(S.t * 1.6) * 0.012;
     gateSet.update(S.t);
+
+    if (!S.doorExited) {
+      if (t < EXIT_START) {
+        idleInCar("open");
+        return;
+      }
+      // 从 carGroup 座位取出到世界坐标，开始下车
+      S.doorExited = true;
+      carGroup.updateMatrixWorld(true);
+      const from = new THREE.Vector3();
+      playerCh.root.getWorldPosition(from);
+      S.exitFrom = from;
+      carGroup.remove(playerCh.root);
+      scene.add(playerCh.root);
+      playerCh.root.position.copy(from);
+      playerCh.root.scale.setScalar(1);
+      playerCh.root.rotation.set(0, 0, 0);
+      playerCh.yaw.rotation.set(0, 0.1, 0);
+      playerCh.tilt.rotation.set(0, 0, 0);
+      playerCh.rig.position.set(0, 0, 0);
+      playerCh.rig.scale.set(1, 1, 1);
+      resetPlayerLimbs();
+      playerCh.setFace("happy");
+    }
+
+    if (!S.doorLanded) {
+      if (t < STEP_END) {
+        // 探出车门、跨过门槛落到车侧
+        const k = smooth(clamp01((t - EXIT_START) / (STEP_END - EXIT_START)));
+        playerCh.root.position.set(
+          lerp(S.exitFrom.x, S.doorStep.x, k),
+          lerp(S.exitFrom.y, S.doorStep.y, k) + Math.sin(Math.PI * k) * 0.1,
+          lerp(S.exitFrom.z, S.doorStep.z, k)
+        );
+        playerCh.yaw.rotation.y = lerp(0.1, 0.15, k);
+        playerCh.tilt.rotation.z = Math.sin(Math.PI * k) * 0.1;
+        playerCh.rig.position.y = Math.abs(Math.sin(k * Math.PI * 2)) * 0.03;
+        if (playerCh.footA) playerCh.footA.rotation.x = Math.sin(k * Math.PI * 2) * 0.35;
+        if (playerCh.footB) playerCh.footB.rotation.x = -Math.sin(k * Math.PI * 2) * 0.35;
+        if (playerCh.armA) playerCh.armA.rotation.x = -Math.sin(Math.PI * k) * 0.4;
+        if (playerCh.armB) playerCh.armB.rotation.x = Math.sin(Math.PI * k) * 0.4;
+      } else if (t < EXIT_END) {
+        // 绕过车头跑到右前方下车点
+        const k = smooth(clamp01((t - STEP_END) / (EXIT_END - STEP_END)));
+        const u = 1 - k;
+        const bx = u * u * S.doorStep.x + 2 * u * k * S.doorMid.x + k * k * LAND.x;
+        const bz = u * u * S.doorStep.z + 2 * u * k * S.doorMid.z + k * k * LAND.z;
+        const hop = Math.abs(Math.sin(k * Math.PI * 2)) * 0.11;
+        playerCh.root.position.set(bx, LAND.y + hop, bz);
+        playerCh.yaw.rotation.y = lerp(0.15, Math.PI / 2 - 0.36, smooth(clamp01(k * 1.35)));
+        playerCh.tilt.rotation.z = -Math.sin(Math.PI * k) * 0.08;
+        const sw = Math.sin(k * Math.PI * 5);
+        playerCh.rig.position.y = Math.abs(sw) * 0.028;
+        if (playerCh.footA) playerCh.footA.rotation.x = sw * 0.55;
+        if (playerCh.footB) playerCh.footB.rotation.x = -sw * 0.55;
+        if (playerCh.armA) playerCh.armA.rotation.x = -sw * 0.42;
+        if (playerCh.armB) playerCh.armB.rotation.x = sw * 0.42;
+        if (playerCh.tailR) playerCh.tailR.rotation.x = sw * 0.25;
+      } else {
+        // 在下车点站定
+        S.doorLanded = true; S.doorLandT = 0;
+        playerCh.root.position.copy(LAND);
+        playerCh.yaw.rotation.y = Math.PI / 2 - 0.36;
+        playerCh.tilt.rotation.z = 0;
+        resetPlayerLimbs();
+        S.shake = 0.45;
+        audio.sfx("pop");
+        for (let i = 0; i < 7; i++) {
+          const a = (i / 7) * Math.PI * 2;
+          spawnPuff(LAND.x + Math.cos(a) * 0.16, LAND.y + 0.06, LAND.z + Math.sin(a) * 0.1, Math.cos(a) * 0.65, 0.3, Math.sin(a) * 0.4, 0.1, 0xf1ead8);
+        }
+      }
+    } else {
+      S.doorLandT += dt;
+      const sq = Math.max(0, 1 - S.doorLandT / 0.24);
+      playerCh.root.position.copy(LAND);
+      playerCh.root.rotation.set(0, 0, 0);
+      playerCh.root.scale.setScalar(1);
+      playerCh.yaw.rotation.y = Math.PI / 2 - 0.36;
+      playerCh.tilt.rotation.set(0, 0, 0);
+      playerCh.tilt.rotation.z = Math.sin(S.t * 3.2) * 0.02 * (1 - sq);
+      playerCh.rig.scale.set(1 + sq * 0.16, 1 - sq * 0.2, 1 + sq * 0.16);
+      playerCh.rig.position.y = Math.max(0, Math.sin(S.t * 2.6)) * 0.006;
+      if (playerCh.head) playerCh.head.rotation.z = Math.sin(S.t * 2.3) * 0.035;
+      if (playerCh.tail) playerCh.tail.rotation.z = Math.sin(S.t * 5.6) * 0.16;
+      playerCh.setFace(sq > 0.4 ? "happy" : "open");
+    }
+    if (t >= EXIT_TOTAL) startLeave();
   }
 
   function updateLeave(dt) {
@@ -495,37 +633,37 @@ export function initMapIntro(world, ctx) {
       const prevCarX = S.carX;
       S.carX = CAR_PARK + 1.25 * t + 2.1 * t * t;
       const dx = S.carX - prevCarX;
-      if (S.carX > -1.25) {
+      if (S.carX > 1.35) { // 等车尾完全开出右侧画面再收起
         leaveCarHidden = true;
         carGroup.visible = false;
       } else {
         const speed01 = Math.min(1, 0.3 + t * 1.0);
         fiat.wheels.forEach(function (w) { w.rotation.z -= dx / 0.3; });
-        carGroup.position.set(S.carX, CAR_Y + Math.abs(Math.sin(S.t * 22)) * 0.02 * speed01, CAR_Z);
+        // 梁武锋把车往远侧打一点方向绕开站在原地下车位置的大肥鱼，避免车身穿过他
+        const swerve = smooth(clamp01(t / 0.85));
+        carGroup.position.set(S.carX, CAR_Y + Math.abs(Math.sin(S.t * 22)) * 0.02 * speed01, CAR_Z - 0.55 * swerve);
         carGroup.rotation.z = -0.016 * speed01 + Math.sin(S.t * 17) * 0.005;
         if (Math.random() < 0.55) {
           spawnPuff(S.carX - 1.62, CAR_Y + 0.34, CAR_Z - 0.3, -0.8 - Math.random() * 0.5, 0.45 + Math.random() * 0.3, -0.35, 0.09 + Math.random() * 0.05);
         }
       }
     }
-    // 大肥鱼往游戏平面（z=0.2，可行走带中线）迈半步并站定，面向右侧公园
-    const settleK = smooth(t / 0.55);
-    const zz = lerp(LAND.z, 0.2, settleK);
-    const hop = Math.sin(Math.PI * settleK) * 0.14;
-    playerCh.root.position.set(LAND.x, LAND.y + hop, zz);
-    playerCh.yaw.rotation.y = Math.PI / 2 - 0.36;
-    playerCh.tilt.rotation.z = Math.sin(S.t * 3) * 0.03 * (1 - settleK) - Math.sin(Math.PI * settleK) * 0.08;
-    playerCh.rig.position.y = 0;
-    const sq = Math.max(0, 1 - (t - 0.55) / 0.2);
-    playerCh.rig.scale.set(1 + sq * 0.14, 1 - sq * 0.16, 1 + sq * 0.14);
+    // 大肥鱼下车后直接停在 LAND（下车位置），不再挪到行车道中线，也不做额外位移
+    playerCh.root.position.copy(LAND);
+    playerCh.root.scale.setScalar(1);
+    playerCh.root.rotation.set(0, 0, 0);
+    playerCh.yaw.rotation.set(0, Math.PI / 2 - 0.36, 0);
+    playerCh.tilt.rotation.z = Math.sin(S.t * 3) * 0.022;
+    playerCh.rig.position.y = Math.sin(S.t * 2.6) * 0.008;
+    playerCh.rig.scale.set(1, 1, 1);
     if (playerCh.head) playerCh.head.rotation.z = Math.sin(S.t * 2.4) * 0.04;
     if (playerCh.tail) playerCh.tail.rotation.z = Math.sin(S.t * 4.6) * 0.18;
     playerCh.setFace("open");
-    // 镜头：从门口机位平滑过渡到主游戏门口机位（与 main.js 相机跟随一致）
-    camLerp(GATE_CAM, GAME_CAM_GATE, smooth(t / 0.7));
+    // 镜头：从门口机位平滑过渡到 1A 固定机位（与主游戏开局完全一致，交接不跳镜）
+    camLerp(GATE_CAM, GAME_CAM_GATE, smooth(t / 0.8));
     S.shake = 0;
     gateSet.update(S.t);
-    if (t >= 1.8) finishIntro();
+    if (t >= 1.95) finishIntro();
   }
 
   function update(dt) {
@@ -533,7 +671,7 @@ export function initMapIntro(world, ctx) {
     if (S.shake > 0) S.shake = Math.max(0, S.shake - dt * 2.4);
     if (S.mode === "title") updateTitle(dt);
     else if (S.mode === "arrive") updateArrive(dt);
-    else if (S.mode === "hop") updateHop(dt);
+    else if (S.mode === "door") updateDoorExit(dt);
     else if (S.mode === "leave") updateLeave(dt);
   }
 
@@ -543,6 +681,7 @@ export function initMapIntro(world, ctx) {
     S.last = now;
     update(dt);
     if (!S.active) return;
+    if (S.mode !== "title" && window.__introPelicanTick) window.__introPelicanTick(dt, S.t);
     updatePuffs(dt);
     world.renderer.render(scene, camera);
     requestAnimationFrame(loop);

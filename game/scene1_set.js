@@ -1,4 +1,4 @@
-// scene1_set.js — 第 1 幕 · 儿童公园门口的体素布景（延续体素公园 2.0 粉彩风）
+// scene1_set.js — 第 1 幕 · 儿童公园门口的体素布景（延续体素公园 2.0 粉彩风；园名只保留门匾「儿童公园」一处）
 import * as THREE from "three";
 import { makeTextPlane } from "./voxel_kit.js";
 
@@ -198,25 +198,6 @@ export function buildGateSet(scene, opts) {
   tri.position.set(0.48, 1.55, -1.34);
   tri.rotation.z = 0.05;
   grp.add(tri);
-
-  // ---------- 右侧歪脖子欢迎牌 ----------
-  put(3.06, 0.85, -0.12, 0.11, 1.7, 0.11, 0xb5793f);
-  const wsBoard = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.78, 0.07), new THREE.MeshStandardMaterial({ color: 0xfff6e0, roughness: 0.85 }));
-  wsBoard.position.set(3.06, 1.42, -0.02);
-  wsBoard.rotation.z = -0.075;
-  wsBoard.castShadow = true;
-  grp.add(wsBoard);
-  const wsTex = makeTextPlane("", 1.1, 0.72, {
-    cw: 512, ch: 336, bg: "#fff6e0", border: "#b5793f", borderW: 14,
-    lines: [
-      { t: "WELCOME TO", size: 42, color: "#3a3a3a" },
-      { t: "幻觉公园", size: 92, color: "#1f4fa8", stroke: "#ffffff", strokeW: 10 },
-      { t: "HALLUCINATION PARK", size: 32, color: "#3a3a3a" }
-    ]
-  });
-  wsTex.position.set(3.06, 1.42, 0.02);
-  wsTex.rotation.z = -0.075;
-  grp.add(wsTex);
 
   // ---------- 方块云 ----------
   function cloud(x, y, z, s) {

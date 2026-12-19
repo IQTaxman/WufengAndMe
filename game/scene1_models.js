@@ -4,91 +4,125 @@ import { VoxSet, buildVoxelGroup, makeTextPlane } from "./voxel_kit.js";
 
 // 菲亚特：车头朝 +X，原点在车底中心地面；V=0.06 米/格，车长约 3.2 米
 export function createVoxelFiat() {
-  const V = 0.06, PIV = [26.5, 0, 0];
-  const BODY = "#6f776a", BODY_D = "#5b6358", BODY_L = "#868e7c", UNDER = "#394039";
-  const DARK = "#22262b", CHROME = "#cfd6da", GLASS = "#a9dcf2";
+  // 银色蓝灰小钢炮（参考菲亚特 Punto 两厢车）：车头朝 +X，原点在车底中心地面；V=0.06 米/格
+  const V = 0.06;
+  const BODY = "#9aaec4", BODY_L = "#c4d2e1", BODY_D = "#788da5", UNDER = "#2d333d";
+  const DARK = "#20252d", CHROME = "#dbe2ea", GLASS = "#3d5064", LIGHT = "#fff4c8", RED = "#e5483f";
   const c = new VoxSet();
+  const SEAT = "#2f3442", SEAT_L = "#4b5266", INTERIOR = "#232733";
+  // ---------- 底盘 / 侧裙 / 前后保险杠 ----------
+  c.box(4, 50, -8, 8, 6, 10, BODY);
+  c.box(5, 49, -9, 9, 5, 7, UNDER);
+  c.box(0, 4, -9, 9, 7, 11, DARK);
+  c.box(50, 53, -9, 9, 6, 10, BODY_L);
+  // 引擎盖 + 车头
+  c.box(33, 51, -8, 8, 14, 18, BODY);
+  c.box(47, 52, -8, 8, 12, 16, BODY);
+  c.box(52, 53, -7, 7, 9, 12, DARK);
+  // 座舱外壳（抬高车顶给乘员留头部空间：内部顶棚 1.74m，顶盖 1.86m）
+  c.box(9, 34, -8, 8, 14, 29, BODY);
+  // 尾门 / 后窗
+  c.box(4, 9, -8, 8, 8, 27, BODY);
+  c.box(4, 5, -7, 7, 19, 27, GLASS);
+  c.box(4, 5, -6, 6, 20, 26, "#6e8ea6");
+  c.box(4, 5, -7, 7, 28, 28, BODY_D);
 
-  // 底盘（挡住车内角色下半身）
-  c.box(4, 49, -8, 8, 1, 7, UNDER);
-  // 车身主体
-  c.box(3, 50, -9, 9, 7, 15, BODY);
-  // 车头引擎盖
-  c.box(36, 51, -8, 8, 16, 17, BODY);
-  c.box(48, 52, -8, 8, 10, 16, BODY);
-  // 车厢与车顶
-  c.box(9, 36, -8, 8, 16, 25, BODY);
-  c.box(11, 32, -7, 7, 25, 26, BODY);
-  // 后舱
-  c.box(4, 9, -8, 8, 15, 23, BODY);
-  c.box(5, 9, -7, 7, 23, 25, BODY);
-  // 前挡风玻璃（斜块）
-  c.box(35, 37, -7, 7, 18, 24, GLASS);
-  // 侧窗挖洞（贯通两侧；加高一格，让车里的大肥鱼和梁武锋露出脸）
-  c.carve(13, 21, -9, 9, 18, 24);
-  c.carve(24, 32, -9, 9, 18, 24);
-  // 后侧窗/后风挡玻璃色块（只在车尾上方一点）
-  c.box(5, 9, -6, 6, 20, 22, GLASS);
-  c.carve(13, 21, -9, 9, 18, 24); // 保持后窗洞干净
-  // 窗框/中立柱显色
-  for (let zz = 18; zz <= 24; zz++) c.set(22, -9, zz, BODY_D);
-  // 侧面明暗与腰线
-  for (let x = 4; x <= 49; x++) {
-    c.paintIf(x, -9, 10, BODY_L);
-    c.paintIf(x, 9, 10, BODY_L);
+  // 掏空座舱：地板顶面 z=11 (0.66m)，顶棚底面 z=29 (1.74m)
+  c.carve(10, 33, -7, 7, 11, 28);
+  c.carve(34, 34, -7, 7, 18, 28); // 前挡风区域留给阶梯玻璃
+  for (let x = 11; x <= 32; x++) for (let y = -7; y <= 7; y++) c.set(x, y, 10, INTERIOR);
+  // 车顶
+  c.box(9, 34, -8, 8, 29, 29, BODY_L);
+  c.box(11, 32, -7, 7, 30, 30, BODY_L);
+  c.carve(12, 22, -8, -7, 29, 29); // 近侧后门顶框由可动门补齐，避免重叠
+  // 车窗开口：前门窗两侧、后窗远侧；近侧后门留给可动门
+  c.carve(24, 32, -8, -8, 17, 28);
+  c.carve(24, 32, 8, 8, 17, 28);
+  c.carve(13, 21, 8, 8, 17, 28);
+  c.carve(12, 22, -8, -8, 11, 29); // 近侧后门洞
+  // 前挡风玻璃（阶梯斜面，贴合抬高后的车顶）
+  c.box(34, 36, -7, 7, 18, 22, GLASS);
+  c.box(33, 35, -7, 7, 22, 26, GLASS);
+  c.box(32, 34, -7, 7, 26, 29, GLASS);
+  c.box(34, 36, -7, 7, 18, 18, BODY_D);
+
+  // ---------- 座位 + 中控 / 方向盘（透过车窗和打开的车门可见） ----------
+  function makeSeat(cx, cy) {
+    c.box(cx - 2, cx + 2, cy - 2, cy + 2, 11, 11, SEAT);
+    c.box(cx - 2, cx + 2, cy - 2, cy + 2, 11, 11, SEAT); // 坐垫（顶面 0.72m）
+    c.box(cx - 3, cx - 2, cy - 2, cy + 2, 11, 19, SEAT); // 靠背
+    c.box(cx - 3, cx - 2, cy - 1, cy + 1, 20, 21, SEAT_L); // 头枕
+    c.set(cx - 1, cy, 11, SEAT_L); c.set(cx + 1, cy, 11, SEAT_L);
+    c.box(cx - 1, cx + 1, cy - 1, cy + 1, 11, 11, SEAT_L);
   }
-  for (let x = 4; x <= 49; x++) {
-    if (x % 5 === 0) { c.paintIf(x, -9, 8, BODY_D); c.paintIf(x, -9, 9, BODY_D); }
+  makeSeat(28, 4);  // 驾驶位（远侧）
+  makeSeat(28, -4); // 副驾（近侧）
+  makeSeat(18, 4);  // 后排远侧
+  makeSeat(18, -4); // 后排近侧（大肥鱼）
+  c.box(31, 34, -7, 7, 16, 19, DARK); // 仪表台
+  c.box(30, 31, 2, 4, 17, 18, DARK); // 方向盘（压低，不挡脸）
+  c.box(30, 30, 3, 4, 18, 19, SEAT_L);
+
+  // ---------- 侧面细节 ----------
+  for (let x = 5; x <= 49; x++) {
+    if (x < 12 || x > 22) { c.set(x, -9, 7, DARK); c.set(x, -9, 8, DARK); }
+    c.set(x, 9, 7, DARK); c.set(x, 9, 8, DARK);
   }
-  // 车门缝 + 把手
-  for (let z = 8; z <= 17; z++) c.paintIf(23, -9, z, BODY_D);
-  for (let z = 8; z <= 17; z++) c.paintIf(34, -9, z, BODY_D);
-  c.set(30, -10, 14, CHROME); c.set(31, -10, 14, CHROME);
-  // 近/远侧圆大灯（浅黄）+ 转向灯（琥珀）
+  // 远侧门缝、把手
+  for (let z = 8; z <= 16; z++) {
+    c.paintIf(23, 9, z, BODY_D);
+    c.paintIf(34, 9, z, BODY_D);
+  }
+  c.box(28, 29, 9, 9, 14, 14, CHROME);
+  c.box(39, 40, 9, 9, 14, 14, CHROME);
+  // 近侧前门把手、防擦条局部高光、后视镜
+  c.box(27, 29, -9, -9, 14, 14, CHROME);
+  c.box(25, 31, -9, -9, 8, 8, BODY_D);
+  c.box(31, 33, -10, -9, 18, 20, BODY_D);
+  c.box(31, 33, 9, 10, 18, 20, BODY_D);
+  // 前大灯（透明圆灯感）+ 转向灯；尾灯
   [-9, 9].forEach(function (yy) {
-    c.box(47, 49, yy, yy, 12, 15, "#fff3b0");
-    c.set(49, yy, 15, "#ffffff");
-    c.box(49, 50, yy, yy, 10, 11, "#ffb94a");
-    // 尾灯
-    c.box(4, 5, yy, yy, 12, 14, "#e84c3d");
+    c.box(49, 51, yy, yy, 12, 16, LIGHT);
+    c.set(51, yy, 13, "#ffffff"); c.set(51, yy, 14, "#ffffff");
+    c.set(48, yy, 11, "#ffb347");
+    c.box(3, 5, yy, yy, 12, 15, RED);
+    c.set(4, yy, 14, "#ff8a6e");
   });
-  // 前格栅/前脸
-  c.box(51, 52, -6, 6, 10, 12, DARK);
-  for (let y = -5; y <= 5; y += 2) { c.set(52, y, 11, CHROME); }
-  // 保险杠
-  c.box(50, 53, -9, 9, 6, 8, CHROME);
-  c.box(0, 3, -9, 9, 6, 8, CHROME);
-  // 泥点
-  const MUD = "#5c4632";
-  [[7, -9, 8], [11, -9, 7], [17, -9, 8], [39, -9, 8], [43, -9, 7], [29, -9, 8], [46, -9, 8]].forEach(function (p) { c.set(p[0], p[1], p[2], MUD); });
-  // 车顶行李架（行李放在后半段，给前排司机梁武锋的脑袋让出位置）
-  for (let x = 6; x <= 34; x++) { c.set(x, -6, 27, DARK); c.set(x, 5, 27, DARK); }
-  [7, 14, 21, 28, 34].forEach(function (x) { for (let y = -6; y <= 5; y++) c.set(x, y, 27, DARK); });
-  // 旧皮箱
-  c.box(6, 14, -5, 4, 28, 33, "#c9975b");
-  c.box(8, 9, -5, 4, 28, 33, "#8a5a34");
-  c.box(12, 13, -5, 4, 28, 33, "#8a5a34");
-  c.set(10, -5, 34, "#8a5a34"); c.set(11, -5, 34, "#8a5a34");
-  // 蓝旅行袋
-  c.box(15, 19, -4, 3, 28, 32, "#3f6bb8");
-  c.box(16, 18, -5, 3, 31, 31, "#5c86d0");
-  // 绿睡袋卷
-  for (let x = 20; x <= 24; x++) {
-    for (let dy = -3; dy <= 3; dy++) for (let dz = -3; dz <= 3; dz++) {
-      if (dy * dy + dz * dz <= 9) c.set(x, dy, 29 + dz, "#6ab04c");
-    }
-  }
-  // 车顶积雪（无人区纪念）+ 冰凌
-  c.box(36, 43, -6, 6, 26, 26, "#f2fbff");
-  c.box(38, 42, -4, 4, 27, 27, "#f2fbff");
-  c.box(39, 41, -2, 2, 28, 28, "#dff4ff");
-  c.set(38, -5, 25, "#bfeaff"); c.set(41, -5, 24, "#bfeaff");
+  // 前格栅 + 菲亚特车标
+  c.box(51, 52, -5, 5, 11, 13, DARK);
+  for (let y = -5; y <= 5; y += 2) { c.set(52, y, 12, CHROME); }
+  c.set(53, 0, 13, "#c0392b"); c.set(53, 0, 12, CHROME); c.set(53, 1, 12, CHROME);
+  // 车顶小天线
+  c.set(12, 0, 31, DARK); c.set(12, 0, 32, DARK);
+
+  // ---------- 可开近侧后门（前铰链，绕竖轴朝镜头一侧打开） ----------
+  const dc = new VoxSet();
+  // 外板（y=-8，贴车身外沿）/ 内衬（y=-7）
+  dc.box(12, 22, -8, -8, 11, 16, BODY);
+  dc.box(12, 22, -7, -7, 11, 16, INTERIOR);
+  dc.box(12, 22, -8, -8, 11, 12, BODY_D);
+  dc.box(13, 21, -8, -8, 14, 15, BODY_L);
+  dc.box(12, 22, -9, -9, 11, 11, DARK);
+  dc.box(13, 21, -9, -9, 15, 15, BODY);
+  // 窗框：两侧细柱 + 顶框（窗洞 x13..21, z17..28）
+  dc.box(12, 12, -8, -7, 17, 29, BODY_D);
+  dc.box(22, 22, -8, -7, 17, 29, BODY_D);
+  dc.box(12, 22, -8, -7, 29, 29, BODY_D);
+  dc.box(12, 22, -9, -9, 29, 29, BODY_D);
+  // 内门板扶手
+  dc.box(14, 20, -7, -7, 13, 14, SEAT_L);
+  // 外把手 + 锁眼
+  dc.box(14, 16, -9, -9, 14, 15, CHROME);
+  dc.box(14, 14, -9, -9, 13, 13, DARK);
+  const door = buildVoxelGroup(dc, V, [23, -8, 0], {});
+  door.position.set((23 - 26.5) * V, 0, 8 * V);
 
   const group = new THREE.Group();
-  const body = buildVoxelGroup(c, V, PIV, {});
+  const body = buildVoxelGroup(c, V, [26.5, 0, 0], {});
   group.add(body);
+  group.add(door);
 
-  // 车轮（可旋转）：胎 + 银轮毂
+  // 车轮（可旋转）：黑胎 + 银色五辐轮毂
   const wheels = [];
   function makeWheel() {
     const w = new VoxSet();
@@ -96,43 +130,33 @@ export function createVoxelFiat() {
       const cx = x + 0.5, cz = z + 0.5;
       const r2 = cx * cx + cz * cz;
       if (r2 <= 25.5) {
-        const col = r2 <= 7.5 ? "#6b7378" : "#1e2124";
+        const col = r2 <= 7.5 ? "#c6cfda" : "#1c2026";
         for (let y = 0; y <= 2; y++) w.set(x, y, z, col);
       }
     }
-    // 轮毂中心亮点
-    for (let x = -1; x <= 0; x++) for (let z = -1; z <= 0; z++) for (let y = 0; y <= 2; y++) w.set(x, y, z, "#d7dde0");
-    // 五颗螺丝点
-    [[2, 0], [-3, 0], [0, 2], [0, -3], [2, 2]].forEach(function (p) { w.set(p[0], 2, p[1], "#4a5055"); });
+    // 五辐银色轮毂
+    [[-3, 0], [-2, 0], [-1, 0], [1, 0], [2, 0], [3, 0], [0, -3], [0, -2], [0, 2], [0, 3], [-2, -2], [2, 2], [-2, 2], [2, -2]].forEach(function (p) { w.set(p[0], 2, p[1], "#dfe6ef"); });
+    for (let x = -1; x <= 0; x++) for (let z = -1; z <= 0; z++) for (let y = 0; y <= 2; y++) w.set(x, y, z, "#f2f5f9");
     return buildVoxelGroup(w, V, [0, 0, 0], {});
   }
-  const wheelPos = [[12.5, -10.5], [41.5, -10.5], [12.5, 9.5], [41.5, 9.5]];
+  const wheelPos = [[12.0, -10.5], [42.0, -10.5], [12.0, 9.5], [42.0, 9.5]];
   wheelPos.forEach(function (p) {
     const g = makeWheel();
-    // three: x=(vx-26.5)*V, y=(vz-0)*V, z=-(vy)*V
     g.position.set((p[0] - 26.5) * V, 5.5 * V, -p[1] * V);
     group.add(g);
     wheels.push(g);
   });
 
-  // 侧贴纸：西藏 → 儿童公园
-  const sticker = makeTextPlane("西藏→儿童公园", 0.56, 0.115, {
-    bg: "#fff8dc", border: "#d9a441", borderW: 10, cw: 512,
-    lines: [{ t: "西藏→儿童公园", size: 66, color: "#c0392b" }]
+  // 前牌照（参考图「有驾」）
+  const plate = makeTextPlane("有驾", 0.3, 0.08, {
+    bg: "#f7f8fa", border: "#1b2340", borderW: 8, cw: 256,
+    lines: [{ t: "有驾", size: 72, color: "#1b2340" }]
   });
-  sticker.position.set(-0.98, 0.68, 9 * V + 0.012);
-  sticker.rotation.z = -0.035;
-  group.add(sticker);
-  // 前牌照
-  const plate = makeTextPlane("FIAT 126", 0.28, 0.075, {
-    bg: "#f7f4e8", border: "#1b2340", borderW: 8, cw: 256,
-    lines: [{ t: "FIAT 126", size: 54, color: "#222" }]
-  });
-  plate.position.set(54 * V - 26.5 * V + 0.005, 7 * V, -0.05);
+  plate.position.set(53.5 * V - 26.5 * V + 0.006, 8 * V, -0.02);
   plate.rotation.y = Math.PI / 2;
   group.add(plate);
 
-  return { group, wheels, V, body, sticker, plate };
+  return { group, wheels, V, body, plate, door, doorMaxAngle: 1.05 };
 }
 
 // 梁武锋：26+ 格高（约 1.86 米），蓝西装、白衬衫、黑短发、方框眼镜，神情严肃

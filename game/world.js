@@ -27,9 +27,10 @@ export function createWorld(mount) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.16;
+  if ("outputColorSpace" in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.domElement.style.width = "100%";
   renderer.domElement.style.height = "100%";
   renderer.domElement.style.display = "block";
@@ -53,21 +54,61 @@ export function createWorld(mount) {
   camera.position.set(0, 1.81, 5.68);
   camera.lookAt(0, 0.98, 0);
 
-  // 灯光
-  scene.add(new THREE.HemisphereLight(0xfff8ea, 0x9fd6b4, 1.05));
-  const sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
-  sun.position.set(2.2, 4.4, 3.2);
+  // 灯光：暖色主光（跟随镜头、高分辨率软阴影）+ 冷色轮廓光 + 天空/地面半球补光
+  scene.add(new THREE.HemisphereLight(0xfff8ea, 0x86c9b5, 0.92));
+  const sun = new THREE.DirectionalLight(0xfff0d2, 2.55);
+  sun.position.set(2.2, 4.8, 3.4);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -21; sun.shadow.camera.right = 21;
-  sun.shadow.camera.top = 21; sun.shadow.camera.bottom = -21;
-  sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 30;
-  sun.shadow.bias = -0.0008;
-  sun.shadow.radius = 3;
+  sun.shadow.camera.left = -12; sun.shadow.camera.right = 12;
+  sun.shadow.camera.top = 12; sun.shadow.camera.bottom = -12;
+  sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 26;
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.02;
+  sun.shadow.radius = 3.5;
+  sun.shadow.camera.updateProjectionMatrix();
   scene.add(sun);
-  const rim = new THREE.DirectionalLight(0x8fd0ff, 0.9);
-  rim.position.set(-2.8, 2.0, -2.4);
+  scene.add(sun.target);
+  const rim = new THREE.DirectionalLight(0x8fd0ff, 1.0);
+  rim.position.set(-2.8, 2.4, -2.4);
   scene.add(rim);
+  const fill = new THREE.DirectionalLight(0xffe6c9, 0.42);
+  fill.position.set(-1.4, 1.6, 3.4);
+  scene.add(fill);
+  let lightFocusX = -999, lightFocusZ = -999;
+  function setFocus(x, z) {
+    x = Math.round(x * 4) / 4; z = Math.round((z || 0) * 4) / 4;
+    if (x === lightFocusX && z === lightFocusZ) return;
+    lightFocusX = x; lightFocusZ = z;
+    sun.target.position.set(x, 0, z);
+    sun.position.set(x + 2.2, 4.8, z + 3.4);
+    sun.target.updateMatrixWorld();
+  }
+  setFocus(0, 0);
+
+  // 接触阴影（贴地软黑椭圆，给浮空的 Hydrogen / 跳跃中的单位也标出脚下格子）
+  const blobCv = document.createElement("canvas");
+  blobCv.width = 128; blobCv.height = 128;
+  const bg = blobCv.getContext("2d");
+  const grd = bg.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grd.addColorStop(0, "rgba(18,26,38,0.82)");
+  grd.addColorStop(0.55, "rgba(18,26,38,0.42)");
+  grd.addColorStop(1, "rgba(18,26,38,0)");
+  bg.fillStyle = grd; bg.fillRect(0, 0, 128, 128);
+  const blobTex = new THREE.CanvasTexture(blobCv);
+  const blobGeo = new THREE.PlaneGeometry(1, 1);
+  function makeBlobShadow() {
+    const mat = new THREE.MeshBasicMaterial({
+      map: blobTex, transparent: true, opacity: 0.85, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+    });
+    const m = new THREE.Mesh(blobGeo, mat);
+    m.rotation.x = -Math.PI / 2;
+    m.renderOrder = 2;
+    m.visible = false;
+    scene.add(m);
+    return m;
+  }
 
   // ---------- 体素场景（静态方块全部收进一个 InstancedMesh） ----------
   // 公园区静态布景总组（标题页戈壁卷轴时先隐藏）
@@ -509,7 +550,7 @@ export function createWorld(mount) {
   }
 
   return {
-    scene, camera, renderer, resize, project, parkGroup, foreground,
+    scene, camera, renderer, resize, project, parkGroup, foreground, setFocus, makeBlobShadow,
     fx: { spawnStar, spawnDebris, spawnBubble, spawnRing, hitCrates, update: updateFx }
   };
 }

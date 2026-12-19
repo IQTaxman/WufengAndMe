@@ -254,6 +254,9 @@ export function buildVoxelChibi(cfg) {
   const faceNames = ["open", "tight", "happy", "fierce"];
   const faces = {};
   const setFace = function (name) {
+    // 没有单独做 face_fierce 的模型（Grok / MiniMax / Haiku / Llama 等）用 tight 顶替，避免表情消失
+    if (name === "fierce" && !groups.face_fierce) name = "tight";
+    if (!groups["face_" + name]) name = "open";
     faceNames.forEach(function (n) {
       const grp = groups["face_" + n];
       if (grp) grp.visible = (n === name);

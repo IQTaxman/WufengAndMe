@@ -1,0 +1,54 @@
+{
+  "file": "dadn-me-8bit-loop.ogg",
+  "format": "OGG Vorbis",
+  "sample_rate": 48000,
+  "channels": 2,
+  "bit_depth": null,
+  "duration_seconds": 87.429,
+  "total_samples": 4196571,
+  "loop": {
+    "mode": "seamless",
+    "start_sample": 0,
+    "end_sample": 4196571,
+    "start_seconds": 0.0,
+    "end_seconds": 87.429,
+    "crossfade_seconds": 1.7143,
+    "source_start_seconds": 0.0,
+    "note": "整段普通循环播放：不要设循环起点/终点。文件头 1.71 秒已把尾段等功率淡入，首尾相接处无跳变，引擎不需要再做交叉淡化。"
+  },
+  "tempo": {
+    "bpm": 140.0,
+    "time_signature": "4/4",
+    "bars": 51.0,
+    "beat_seconds": 0.4286,
+    "bar_seconds": 1.7143
+  },
+  "loudness": {
+    "peak": 0.9566,
+    "peak_dbfs": -0.4,
+    "rms": 0.1721,
+    "rms_dbfs": -15.3,
+    "clipped_samples": 0,
+    "note": "检查峰值后导入总线留 -1~-3dB 余量。"
+  },
+  "source": {
+    "model": "yue2_3b_int8_convrot",
+    "seed": 42,
+    "steps": 32,
+    "cfg_scale": 1.0,
+    "mode": "full",
+    "temperature": 0.5,
+    "raw_seconds": 90.0,
+    "reference_audio": "D:/LLM/DIRT/projects-cover/dadn-me/tmp/reference-90.wav",
+    "prompt": "same melody, chord progression and arrangement structure as the reference instrumental, 8-bit chiptune timbre, square wave lead, triangle wave bass, pulse percussion, retro game console sound, clean simple mix, instrumental only, no vocals",
+    "generated": "tmp/sample-90-8bit-yue2/output/dadn-me-90-8bit.flac",
+    "workflow": "projects-cover/comfy-workflow.json"
+  },
+  "engine_notes": [
+    "OGG 按 0 ~ 4196571 采样循环；若引擎按秒填，用 0 ~ 87.429 秒。",
+    "Unity 用 Load Type = Decompress On Load；Compressed In Memory 按帧对齐，接缝可能有咔哒声。",
+    "Godot 导入后 loop mode = Forward，loop begin = 0，loop end = 4196571（按采样填）。",
+    "文件头 1.71 秒是交叉淡化区，不是干净的第一小节；不要再做引擎端交叉淡化。",
+    "节拍网格以 t=0 为第 1 小节第 1 拍：第 n 小节起点 = (n-1) * 1.7143 秒。"
+  ]
+}

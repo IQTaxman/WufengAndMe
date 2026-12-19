@@ -4,10 +4,14 @@ import * as THREE from "three";
 import { createWorld } from "./world.js";
 import { buildVoxelChibi } from "./chibi_voxel.js";
 import { STYLES, Spring, applyPose, createGhostPool, createFlashOverlay } from "./express.js";
-import { initMapIntro } from "./intro.js";
+import { initMapIntro, INTRO_SPAWN, INTRO_CAM_1A } from "./intro.js";
 import { createPelicanBike } from "./scene1_pelican.js";
-import { buildGate1B } from "./scene1_1b.js";
 import { buildPark1B, createWheelchair } from "./scene1_1b_stage.js";
+import { STREET2A, MILKTEA2A, buildStreet2A, createTraffic2A } from "./scene2a.js";
+import { STAGE2B, buildStage2B, createRoadster2, createProtestSign } from "./scene2b.js";
+import { STAGE3A, buildStage3A } from "./scene3a.js";
+import { STAGE3B, buildStage3B, ensureAstraModels, createCosmicSkyTexture, createMoonModel, createSolFireball, createTerraSpike, createStarBolt, createAstraAura, get3BUI } from "./scene3b.js";
+import { createEnding } from "./ending.js";
 
 // 屏幕像素 ↔ 米：在 z=0 平面上 220 像素 = 1 米（fov 32°）
 // 地图布局参考《狂扁小朋友》：斜俯视地面 + 可上下走位（x = 左右，z = 上下纵深）
@@ -29,7 +33,29 @@ const PLAYER_X_MIN = PX_WX(-7.1), PLAYER_X_MAX = PX_WX(12.35);
 const GATE_LOCK_PX = PX_WX(4.62), ENTER_1B_PX = PX_WX(5.5);
 const B1_X_MIN = PX_WX(5.45), GATE_2A_LOCK_PX = PX_WX(11.55), ENTER_2A_PX = PX_WX(11.99);
 const CAST_X_MIN = PX_WX(6.1), CAST_X_MAX = PX_WX(11.45);
-const CAM_X_MIN = -6.75, CAM_X_MAX = 11.8;
+const B2_X_MIN = PX_WX(11.95), B2_X_MAX = PX_WX(STREET2A.maxX), ENTER_2B_PX = PX_WX(STREET2A.enter2BX);
+const CAST2_X_MIN = PX_WX(12.45), CAST2_X_MAX = PX_WX(25.35);
+const B3_X_MIN = PX_WX(STAGE2B.x0 + 0.1), B3_X_MAX = PX_WX(STAGE2B.maxX), CAST3_X_MIN = PX_WX(25.45), CAST3_X_MAX = PX_WX(39.5);
+const GATE_3A_LOCK_PX = PX_WX(STAGE2B.lockX - 0.12), ENTER_3A_PX = PX_WX(STAGE2B.enter3AX);
+const CAM_X_MIN = -6.75, CAM_X_MAX = STAGE2B.x1 - 1.5;
+// 街机式固定关卡屏幕：每关一屏，镜头不跟人走，玩家被屏幕边缘挡住；清场后走到右缘切下一屏
+const STAGE_CAM = {
+  "1A": { x: INTRO_CAM_1A.x, dist: 1.0 }, // 与 intro.js 的 INTRO_CAM_1A 共用同一机位，开场交接不跳镜
+  "1B": { x: 8.55, dist: 1.0 },
+  "2A": { x: 16.95, dist: 1.32 },
+  "2B": { x: 28.25, dist: 1.32 },
+  "3A": { x: STAGE3A.camX, dist: 1.32 },
+  "3B": { x: STAGE3B.camX, dist: 1.32 }
+};
+// 各关无缝推进时的落点（世界米）：镜头从上一屏平滑扫到下一屏，玩家一路向右跑进新场景
+const STAGE_ENTER = {
+  "1B": { x: 6.25, z: Z_MID },
+  "2A": { x: 14.75, z: 0.15 },
+  "2B": { x: 25.45, z: 0.42 },
+  "3A": { x: STAGE3A.enterX, z: STAGE3A.enterZ },
+  "3B": { x: STAGE3B.enterX, z: STAGE3B.enterZ }
+};
+const STAGE_TITLE = { "1B": "1B · 公园深处", "2A": "2A · 城市马路", "2B": "2B · Roadster 大街", "3A": "3A · 茶园对打", "3B": "3B · 星穹决战" };
 const PLAYER_R = 0.26;          // 碰撞半径（米）
 
 const stage = document.getElementById("stage");
@@ -111,7 +137,7 @@ function makeCastMember(cfg) {
   tag.style.display = "none";
   const hx = PX_WX(cfg.x);
   return {
-    id: cfg.id, kind: cfg.kind, ai: cfg.ai, name: cfg.name, cfg: { speed: cfg.speed || 0, startX: hx, startZ: cfg.z },
+    id: cfg.id, kind: cfg.kind, ai: cfg.ai, model: cfg.model, name: cfg.name, cfg: { speed: cfg.speed || 0, startX: hx, startZ: cfg.z }, seller: !!cfg.seller,
     ch, perf, style, tag, hpEl: tag.querySelector(".hp"), subEl: tag.querySelector(".sub"),
     tagY: GROUND_Y + ch.height * (cfg.scale || 1) + 0.16, scale: cfg.scale || 1,
     x: hx, z: cfg.z, homeX: hx, homeZ: cfg.z,
@@ -152,7 +178,7 @@ const glm = makeCastMember({
 const HOVER_BASE = 0.26, ELEV_JUMP_MIN = 24; // p.jump 阈值（px 当量，约 0.11m 起跳高度）
 const hydrogen = makeCastMember({
   id: 3, model: "hydrogen", name: "Hydrogen · 中立", kind: "float", ai: "float",
-  x: 10.2, z: 1.05, hp: 3, maxHp: 3, speed: 0, radius: 0.24, atkCD: 1.0,
+  x: 19.5, z: 1.45, hp: 3, maxHp: 3, speed: 0, radius: 0.24, atkCD: 1.0,
   html: 'Hydrogen · 中立 <span class="hp" style="color:#ff5a7a"></span><br><span class="sub" style="color:#6f8cff">气球拖着我飘～</span>'
 });
 hydrogen.floatY = HOVER_BASE; hydrogen.hoverBase = HOVER_BASE; hydrogen.tagMinY = 176;
@@ -183,7 +209,166 @@ function makeHydrogenBalloon() {
 const hydrogenBalloon = makeHydrogenBalloon();
 hydrogenBalloon.group.visible = false;
 world.scene.add(hydrogenBalloon.group);
-const enemies = [gem, doubao, glm, hydrogen];
+
+// ---------- 场景 2A：Hunyuan（颠绿球的中立）+ 3 个缩小版 Qwen（等车中立） ----------
+const hunyuan = makeCastMember({
+  id: 4, model: "hunyuan", name: "Hunyuan · 中立", kind: "neutral", ai: "neutral",
+  x: 19.2, z: 0.35, scale: 1.04, hp: 3, maxHp: 3, speed: 70, radius: 0.29, atkCD: 1.0,
+  html: 'Hunyuan · 中立 <span class="hp" style="color:#ff5a7a"></span><br><span class="sub" style="color:#c0392b">颠球中…</span>'
+});
+function makeHunyuanBall() {
+  const group = new THREE.Group();
+  const geo = new THREE.BoxGeometry(0.068, 0.068, 0.068);
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0 });
+  const cells = [];
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+    if (dx * dx + dy * dy + dz * dz <= 2) cells.push([dx, dy, dz]);
+  }
+  const mesh = new THREE.InstancedMesh(geo, mat, cells.length);
+  const dummy = new THREE.Object3D(), col = new THREE.Color();
+  const cols = [0x55cc77, 0x73df91, 0x46b868, 0x8eeaa6];
+  cells.forEach(function (c, i) {
+    dummy.position.set(c[0] * 0.074, c[1] * 0.074, c[2] * 0.074);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    mesh.setColorAt(i, col.set(cols[(c[0] + c[1] * 2 + c[2] + 12) % cols.length]));
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  group.add(mesh);
+  return group;
+}
+const hunyuanBall = makeHunyuanBall();
+hunyuanBall.scale.setScalar(1.35);
+hunyuanBall.visible = false;
+world.scene.add(hunyuanBall);
+const qwenA = makeCastMember({
+  id: 5, model: "qwen", name: "Qwen · 中立", kind: "neutral", ai: "neutral",
+  x: 14.6, z: -0.65, scale: 0.66, hp: 2, maxHp: 2, speed: 62, radius: 0.2, atkCD: 1.0,
+  html: 'Qwen <span class="hp" style="color:#ff5a7a"></span><span class="sub" style="display:none"></span>'
+});
+const qwenB = makeCastMember({
+  id: 6, model: "qwen", name: "Qwen · 中立", kind: "neutral", ai: "neutral",
+  x: 14.6, z: 0.85, scale: 0.6, hp: 2, maxHp: 2, speed: 62, radius: 0.19, atkCD: 1.0,
+  html: 'Qwen <span class="hp" style="color:#ff5a7a"></span><span class="sub" style="display:none"></span>'
+});
+const qwenC = makeCastMember({
+  id: 7, model: "qwen", name: "Qwen · 中立", kind: "neutral", ai: "neutral",
+  x: 14.6, z: 2.18, scale: 0.68, hp: 2, maxHp: 2, speed: 62, radius: 0.2, atkCD: 1.0,
+  html: 'Qwen <span class="hp" style="color:#ff5a7a"></span><span class="sub" style="display:none"></span>'
+});
+// 2A 街边奶茶摊：大号千问（正常体型）在摊后卖奶茶，中立
+const qwenShop = makeCastMember({
+  id: 8, model: "qwen", name: "千问 · 奶茶摊", kind: "neutral", ai: "neutral",
+  x: 14.15, z: 1.35, hp: 3, maxHp: 3, speed: 56, radius: 0.24, atkCD: 1.0, seller: true,
+  html: '千问 · 奶茶摊 <span class="hp" style="color:#ff5a7a"></span><br><span class="sub" style="color:#c0568a">卖奶茶中…</span>'
+});
+[qwenA, qwenB, qwenC].forEach(function (e) { e.tag.style.fontSize = "10px"; e.tag.style.padding = "0 6px"; e.tagHalf = 36; });
+qwenShop.tag.style.fontSize = "10px"; qwenShop.tag.style.padding = "0 6px"; qwenShop.tagHalf = 58;
+hydrogen.tagHalf = 82; hunyuan.tagHalf = 84;
+// 2B：Kimi（举牌中立）、Grok（Boss）、Optimus（机器人打手）
+const kimi = makeCastMember({
+  id: 9, model: "kimi", name: "Kimi · 中立", kind: "neutral", ai: "neutral",
+  x: 28.55, z: -0.92, hp: 3, maxHp: 3, speed: 64, radius: 0.25, atkCD: 1.0,
+  html: 'Kimi · 中立 <span class="hp" style="color:#ff5a7a"></span><br><span class="sub" style="color:#5a7cff">路边举牌中…</span>'
+});
+const grok = makeCastMember({
+  id: 10, model: "grok", name: "Grok · 2B Boss", kind: "boss", ai: "boss",
+  x: 27.9, z: 0.8, scale: 1.05, hp: 8, maxHp: 8, speed: 104, radius: 0.3, atkCD: 1.1,
+  html: 'Grok · 2B Boss <span class="hp" style="color:#ff5a7a"></span>'
+});
+const optimus = makeCastMember({
+  id: 11, model: "optimus", name: "Optimus · 机器人", kind: "robot", ai: "robot",
+  x: 29.35, z: 1.35, scale: 1.12, hp: 5, maxHp: 5, speed: 84, radius: 0.32, atkCD: 1.2,
+  html: 'Optimus · 机器人 <span class="hp" style="color:#ff5a7a"></span>'
+});
+kimi.tagHalf = 70; grok.tagHalf = 80; optimus.tagHalf = 84;
+// 3A：MiniMax（和 Haiku 对打的友军）、Haiku（和服 + 武士刀 + 短发的 Claude Boss）、Llama（草地吃草中立）
+const minimax = makeCastMember({
+  id: 12, model: "minimax", name: "MiniMax · 对打中", kind: "ally", ai: "duel",
+  x: 36.4, z: 0.34, scale: 1.0, hp: 6, maxHp: 6, speed: 96, radius: 0.28, atkCD: 1.2,
+  html: 'MiniMax · 对打中 <span class="hp" style="color:#ff5a7a"></span><br><span class="sub" style="color:#e8607a">正在和 Haiku 对打!</span>'
+});
+const haiku = makeCastMember({
+  id: 13, model: "haiku", name: "Haiku · 3A Boss", kind: "boss", ai: "haiku",
+  x: 38.4, z: 0.34, scale: 1.03, hp: 10, maxHp: 10, speed: 108, radius: 0.3, atkCD: 1.35,
+  html: 'Haiku · 3A Boss <span class="hp" style="color:#ff5a7a"></span>'
+});
+const llama = makeCastMember({
+  id: 14, model: "llama", name: "Llama · 中立", kind: "neutral", ai: "neutral",
+  x: 39.85, z: 1.72, scale: 1.02, hp: 3, maxHp: 3, speed: 66, radius: 0.28, atkCD: 1.0,
+  html: 'Llama · 中立 <span class="hp" style="color:#ff5a7a"></span><br><span class="sub" style="color:#6a8fbe">低头吃草中…</span>'
+});
+minimax.tagHalf = 88; haiku.tagHalf = 86; llama.tagHalf = 78;
+minimax.tagDyPx = -42; haiku.tagDyPx = 24; // 对打时两人靠得近，名牌上下错开避免叠在一起
+// ---------- 3B：星穹 Boss Astra（白紫星神 → 半血/过场后惊破天形态巨大化） ----------
+ensureAstraModels();
+STYLES.astra = {
+  bounce: 0.86, squish: 0.9, weight: 1.45, energy: 1.08, spin: 0.78,
+  tailK: 44, tailD: 7.2, hairK: 34, hairD: 6.2,
+  ghost: 0xc4a8ff,
+  words: { hit: ["星屑四溅!", "破防了?", "嗡——!", "BONK!"], heavy: ["星穹震颤!", "陨星一击!", "银河都在晃!"], ko: ["星穹…落幕了…", "SOTA…吗…", "光…熄灭了…"] }
+};
+const astra = makeCastMember({
+  id: 15, model: "astra", name: "Astra · 星穹 Boss", kind: "boss", ai: "astra",
+  x: 46.55, z: -0.35, scale: 1.0, hp: 18, maxHp: 18, speed: 0, radius: 0.46, atkCD: 1.0,
+  html: 'Astra · 星穹 Boss <span class="hp" style="color:#ff5a7a"></span><br><span class="sub" style="color:#c9a2ff">星穹之上…</span>'
+});
+astra.tagHalf = 92; astra.tagMinY = 128; astra.tagDyPx = -10;
+const astraLightCh = astra.ch, astraLightPerf = astra.perf;
+const astraEvilCh = buildVoxelChibi({ model: "astra_evil" });
+astraEvilCh.root.visible = false;
+astraEvilCh.root.scale.setScalar(1.45);
+world.scene.add(astraEvilCh.root);
+const astraEvilPerf = makePerformer(astraEvilCh, STYLES.astra);
+// 3B 开场过场里被 Astra 一脚踹飞的 Claude（复用 Haiku 体素模型）
+const claudeCh = buildVoxelChibi({ model: "haiku" });
+claudeCh.root.visible = false;
+world.scene.add(claudeCh.root);
+const astraAura = createAstraAura();
+astraAura.visible = false;
+world.scene.add(astraAura);
+const enemies = [gem, doubao, glm, hydrogen, hunyuan, qwenA, qwenB, qwenC, qwenShop, kimi, grok, optimus, minimax, haiku, llama, astra];
+// 接触阴影（贴地软黑椭圆）：浮空/跳跃时也标出脚下位置
+const pShadow = world.makeBlobShadow();
+enemies.forEach(function (e) { e.shadow = world.makeBlobShadow(); });
+const pelShadow = world.makeBlobShadow();
+const carShadow = world.makeBlobShadow();
+function updateShadows() {
+  const liftP = Math.max(0, p.jump) * U;
+  pShadow.visible = true;
+  pShadow.position.set(WX(p.x) - liftP * 0.3, 0.096, p.z - liftP * 0.2);
+  const ps = 0.62 * (1 + liftP * 1.4);
+  pShadow.scale.set(ps, ps * 0.92, 1);
+  pShadow.material.opacity = Math.max(0.24, 0.72 - liftP * 0.6);
+  enemies.forEach(function (e) {
+    if (!e.shadow) return;
+    const poseOn = (e.state === "walk" || e.state === "ko" || e.state === "fall" || e.state === "getup") && e.ch.root.visible;
+    e.shadow.visible = poseOn;
+    if (!poseOn) return;
+    const lift = (e.state === "fall" && grok.fall ? Math.max(0, grok.fall.y - 0.08) : (e.floatY || 0) + Math.max(0, e.jump) * U);
+    const base = Math.max(0.42, (e.radius || 0.27) * 2.25 * (e.scale || 1));
+    const s = base * (1 + lift * 1.5);
+    e.shadow.position.set(WX(e.x) - lift * 0.32, 0.095, e.z - lift * 0.22);
+    e.shadow.scale.set(s, s * 0.94, 1);
+    e.shadow.material.opacity = Math.max(0.2, 0.68 - lift * 0.6);
+  });
+  const pelOn = pel.state === "ride" && pelicanModel.group.visible;
+  pelShadow.visible = pelOn;
+  if (pelOn) {
+    pelShadow.position.set(WX(pel.x) - 0.06, 0.094, pel.z);
+    pelShadow.scale.set(1.25, 0.82, 1);
+    pelShadow.material.opacity = 0.62;
+  }
+  const carOn = car2B.group.visible && (twoB.phase === "intro" || twoB.phase === "car");
+  carShadow.visible = carOn;
+  if (carOn) {
+    carShadow.position.set(car2B.x, 0.093, car2B.z);
+    carShadow.scale.set(3.4, 1.55, 1);
+    carShadow.material.opacity = 0.52;
+  }
+}
 function refreshHp(e) {
   if (!e.hpEl) return;
   let s = "";
@@ -193,7 +378,8 @@ function refreshHp(e) {
 
 // ---------- 场景 1A：鹈鹕骑士（马路和公园交界处，原地骑公园健身自行车） ----------
 const pelicanModel = createPelicanBike();
-world.scene.add(pelicanModel.group);
+// 挂在 parkGroup 下：Intro 戈壁→公园滑入时跟着公园一起从右侧进场，不会在 1A 突然出现
+world.parkGroup.add(pelicanModel.group);
 const pelTag = document.createElement("div");
 pelTag.style.cssText = "position:absolute;transform:translate(-50%,-100%);background:#fff;border:2px solid #ef7f1f;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:800;white-space:nowrap;pointer-events:none;text-align:center;line-height:1.25;color:#d9660b";
 pelTag.innerHTML = '鹈鹕骑士 · 1A<br><span class="hp" style="color:#ff5a7a"></span>';
@@ -201,7 +387,7 @@ floats.appendChild(pelTag);
 const pelHpEl = pelTag.querySelector(".hp");
 const PEL_START = PX_WX(-3.0), PEL_Z = 0.45;
 const pel = {
-  x: PEL_START, z: PEL_Z, face: 1, hp: 6, maxHp: 6, state: "ride",
+  x: PEL_START, z: PEL_Z, face: 1, hp: 3, maxHp: 3, state: "ride",
   hitT: 0, phase: 0.6,
   jump: 0, vj: 0, kvx: 0, kvz: 0, spin: 0, spinV: 0, koT: 0, bounces: 0, lieDir: 1, downT: 0, rigTilt: 0
 };
@@ -212,13 +398,77 @@ function refreshPelicanHp() {
 }
 refreshPelicanHp();
 
-// ---------- 1B 场景布景与入口 / 2A 入口 ----------
+// ---------- 1B 场景布景与入口 / 2A 场景 / 2A 入口 ----------
 buildPark1B(world.parkGroup);
-const gate1B = buildGate1B(world.parkGroup, { x: 5.0, z: Z_MID, zMin: Z_MIN - 0.4, zMax: Z_MAX + 0.35 });
-const gate2A = buildGate1B(world.parkGroup, { x: 11.92, z: Z_MID, zMin: Z_MIN - 0.4, zMax: Z_MAX + 0.35 });
-const oneB = { unlocked: false, entered: false, hintCD: 0 };
+buildStreet2A(world.parkGroup, world.foreground);
+const traffic2A = createTraffic2A(world.parkGroup);
+buildStage2B(world.parkGroup, world.foreground);
+// 3A 布景单独包组：进入 3B 时隐藏，避免樱花园从左侧穿帮
+const _pre3ACount = world.parkGroup.children.length;
+const _pre3AFgCount = world.foreground ? world.foreground.children.length : 0;
+const stage3A = buildStage3A(world.parkGroup, world.foreground);
+const stage3AScenery = new THREE.Group();
+Array.from(world.parkGroup.children).slice(_pre3ACount).forEach(function (c) {
+  world.parkGroup.remove(c); stage3AScenery.add(c);
+});
+world.parkGroup.add(stage3AScenery);
+const stage3AFg = new THREE.Group();
+if (world.foreground) {
+  Array.from(world.foreground.children).slice(_pre3AFgCount).forEach(function (c) {
+    world.foreground.remove(c); stage3AFg.add(c);
+  });
+  world.foreground.add(stage3AFg);
+}
+function setStage3ASceneryVisible(v) {
+  stage3AScenery.visible = !!v;
+  stage3AFg.visible = !!v;
+}
+const stage3B = buildStage3B(world.parkGroup, world.foreground);
+const parkSky = world.scene.background;
+const parkFog = world.scene.fog;
+const parkExposure = world.renderer.toneMappingExposure;
+const cosmicSky = createCosmicSkyTexture();
+const ending = createEnding(world);
+const ui3b = get3BUI();
+const roadsterModel = createRoadster2();
+roadsterModel.group.visible = false;
+world.scene.add(roadsterModel.group);
+const kimiSign = createProtestSign();
+kimiSign.group.visible = false;
+world.scene.add(kimiSign.group);
 const twoA = { unlocked: false, entered: false, hintCD: 0 };
+const car2B = {
+  model: roadsterModel, group: roadsterModel.group, x: 33.45, z: 0.5, homeX: 27.35,
+  hp: 1, maxHp: 1, mode: "intro", timer: 0, dir: -1, hitT: 0, flash: 0, active: false
+};
+const twoB = { entered: false, phase: "idle", cleared: false, hintCD: 0 };
+const threeA = { entered: false, cleared: false, aggroT: 0, hintCD: 0, cheered: false, allyYield: false };
+const roadsterTag = makeNameTag("Grok · Roadster", "#ff4fa3");
+roadsterTag.innerHTML = 'Grok · Roadster <span class="hp" style="color:#ff5a7a"></span>';
+roadsterTag.style.display = "none";
+const roadsterHpEl = roadsterTag.querySelector(".hp");
+function refreshRoadsterHp() {
+  if (!roadsterHpEl) return;
+  let s = "";
+  for (let i = 0; i < car2B.maxHp; i++) s += i < car2B.hp ? "♥" : "♡";
+  roadsterHpEl.textContent = s;
+}
+const oneB = { unlocked: false, entered: false, hintCD: 0 };
 let scenePhase = "1A";
+
+// ================= 场景 3B：星穹决战（Astra）=================
+const ASTRA_X = 46.55, ASTRA_Z = -0.35, ASTRA_MAX_HP = 18;
+const threeB = {
+  entered: false, started: false, fightStarted: false, cleared: false,
+  cine: "", cineT: 0, winT: 0, halfTriggered: false, pendingQte: false,
+  activeSkill: null, skillCD: 1.6, lastSkill: "", castPose: 0, skillHistory: [],
+  sols: [], spikes: [], stars: [], moon: null, moonBeam: null, telegraph: null,
+  auraT: 0, flashT: 0, solId: 0,
+  qte: { active: false, t: 0, hits: 0, need: 16, max: 2.75, spawnT: 0, lastPressT: -1, resultT: 0 },
+  beh: { samples: [], sampleT: 0, jumps: [], lastAtk: 0, strafe: 0 },
+  cut: { claudeX: 45.85, claudeZ: 0.12, claudeY: 0, launched: false, claudeVx: 0, claudeVy: 0, claudeSpin: 0, claudeRot: 0, dashDone: false },
+  lastP: { x: 0, z: 0, atk: 0, jump: 0 }
+};
 
 // 1B 过场：Ernie 与轮椅
 const ernieCh = buildVoxelChibi({ model: "ernie" });
@@ -232,20 +482,46 @@ const cut = {
 };
 function updateBossHud() {
   if (!bossBar) return;
-  const inB = scenePhase === "1B";
-  const inf = inB ? {
-    name: "Gemini", hp: gem.hp, maxHp: gem.maxHp,
-    cleared: gem.hp <= 0 || twoA.unlocked,
-    subCleared: "已击倒！2A 入口已开放，继续向右 →",
-    subFight: "场景 1B · 击倒 Gemini 才能进入 2A"
-  } : {
-    name: "鹈鹕骑士", hp: pel.hp, maxHp: pel.maxHp,
-    cleared: pel.hp <= 0,
-    subCleared: "已击倒！1B 入口已开放，继续向右 →",
-    subFight: "场景 1A · 打倒他才能进入 1B"
-  };
+  if (scenePhase === "2A" || stageTrans.active) { bossBar.style.display = "none"; return; }
+  let inf;
+  if (scenePhase === "3B") {
+    if (threeB.cleared || astra.hp <= 0) {
+      inf = { name: "Astra · 惊破天", hp: 0, maxHp: astra.maxHp, cleared: true, subCleared: "星穹落幕！大肥鱼成为了 SOTA！", subFight: "" };
+    } else {
+      const st = threeB.qte.active ? "群星轰击！连点普攻（J）打回去！" : (threeB.halfTriggered ? "惊破天暴走中——小心月光 / 地刺 / 大火球" : "场景 3B · 击倒惊破天 Astra，成为 SOTA！");
+      inf = { name: "Astra · 惊破天", hp: astra.hp, maxHp: astra.maxHp, cleared: false, subCleared: "", subFight: st };
+    }
+  } else if (scenePhase === "3A") {
+    if (threeA.cleared || haiku.hp <= 0) {
+      inf = { name: "Haiku", hp: 0, maxHp: haiku.maxHp, cleared: true, subCleared: "已击倒！3B 入口已开放，继续向右 →", subFight: "" };
+    } else {
+      inf = { name: "Haiku", hp: haiku.hp, maxHp: haiku.maxHp, cleared: false, subCleared: "", subFight: "场景 3A · 击倒 Haiku 才能前进（MiniMax 正在对打）" };
+    }
+  } else if (scenePhase === "2B") {
+    if (twoB.cleared || grok.hp <= 0) {
+      inf = { name: "Grok", hp: 0, maxHp: grok.maxHp, cleared: true, subCleared: "已击倒！3A 入口已开放，继续向右 →", subFight: "" };
+    } else if (twoB.phase === "car" || twoB.phase === "intro") {
+      inf = { name: "Grok · Roadster", hp: car2B.hp, maxHp: car2B.maxHp, cleared: false, subCleared: "", subFight: "场景 2B · Roadster 只剩 1 滴血，打一下逼 Grok 下车" };
+    } else {
+      inf = { name: "Grok", hp: grok.hp, maxHp: grok.maxHp, cleared: false, subCleared: "", subFight: "场景 2B · 击倒 Grok 才能前进（Optimus 也会一起上）" };
+    }
+  } else {
+    const inB = scenePhase === "1B";
+    inf = inB ? {
+      name: "Gemini", hp: gem.hp, maxHp: gem.maxHp,
+      cleared: gem.hp <= 0 || twoA.unlocked,
+      subCleared: "已击倒！2A 入口已开放，继续向右 →",
+      subFight: "场景 1B · 击倒 Gemini 才能进入 2A"
+    } : {
+      name: "鹈鹕骑士", hp: pel.hp, maxHp: pel.maxHp,
+      cleared: pel.hp <= 0,
+      subCleared: "已击倒！1B 入口已开放，继续向右 →",
+      subFight: "场景 1A · 打倒他才能进入 1B"
+    };
+  }
+  if (scenePhase === "3B" && threeB.cine) { bossBar.style.display = "none"; return; }
   if (bossNameEl) bossNameEl.textContent = inf.name;
-  bossBar.style.display = (twoA.entered || cut.active) ? "none" : "";
+  bossBar.style.display = "";
   bossBar.classList.toggle("clear", inf.cleared);
   if (bossFill) bossFill.style.width = clamp(inf.hp / inf.maxHp, 0, 1) * 100 + "%";
   if (bossHp) bossHp.textContent = inf.hp + " / " + inf.maxHp;
@@ -261,7 +537,7 @@ const p = {
   hp: 100, maxHp: 100, energy: 100,
   dodgeT: 0, dodgeCD: 0, dodgeDir: 1,
   skillT: 0, skillHit: false,
-  hurtCD: 0, hurtT: 0, regenDelay: 0
+  hurtCD: 0, hurtT: 0, regenDelay: 0, panPhase: 0
 };
 const st = {
   t: 0, combo: 0, comboTimer: 0, ko: 0,
@@ -294,7 +570,13 @@ function updateCombatHud() {
 // ================= 镜头演出（震屏 / 推拉 / 跟随） =================
 // 斜俯视机位：镜头抬高往下看，地面在画面里呈上窄下宽的斜面（可上下走位）
 const camBase = { x: 0, y: 3.0, z: 6.2, lookY: 0.35, lookZ: Z_MID, fov: 32 };
-const feel = { trauma: 0, punch: 0, camX: -5.54, camZ: 0, followX: 0, shakeT: 0 };
+const feel = { trauma: 0, punch: 0, camX: -5.54, camZ: 0, camDist: 1, followX: 0, shakeT: 0 };
+// 关卡无缝推进：镜头 / 距离 / 玩家位置同步缓动，不再瞬移切屏
+const stageTrans = {
+  active: false, from: "", to: "", t: 0, dur: 1.2, dustT: 0,
+  camFromX: 0, camToX: 0, distFrom: 1, distTo: 1, camX: 0, camDist: 1,
+  xFrom: 0, xTo: 0, zFrom: 0, zTo: 0
+};
 function kickCamera(trauma, punch) {
   feel.trauma = Math.min(1.15, feel.trauma + trauma);
   feel.punch = Math.min(1, feel.punch + (punch || 0));
@@ -303,33 +585,27 @@ function updateCamera(realDt) {
   const cam = world.camera;
   feel.trauma = Math.max(0, feel.trauma - realDt * 2.2);
   feel.punch = Math.max(0, feel.punch - realDt * 4.0);
-  let targetCamX;
-  let targetCamZ = 0;
-  if (cut.active) {
-    targetCamX = cut.camX;
+  const cfg = STAGE_CAM[scenePhase] || STAGE_CAM["1A"];
+  let targetCamX, targetCamZ = 0, dist;
+  if (stageTrans.active) {
+    // 无缝切关：镜头中心 / 机位距离完全由转场缓动驱动
+    targetCamX = stageTrans.camX; dist = stageTrans.camDist;
+    feel.camX = targetCamX; feel.camDist = dist;
+    feel.camZ += (0 - feel.camZ) * Math.min(1, realDt * 8);
   } else {
-    // 跟随战斗中心（轻微横移）
-    let cx = p.x, best = 1e9;
-    enemies.forEach(function (e) {
-      if (e.state !== "walk") return;
-      const d = Math.hypot(e.x - p.x, (e.z - p.z) * PX_PER_M);
-      if (d < best) { best = d; cx = (p.x + e.x) / 2; }
-    });
-    if (scenePhase === "1A" && pel.state === "ride") {
-      const d = Math.hypot(pel.x - p.x, (pel.z - p.z) * PX_PER_M);
-      if (d < best) { best = d; cx = (p.x + pel.x) / 2; }
+    dist = cfg.dist || 1;
+    if (cut.active) {
+      targetCamX = cut.camX;
+    } else {
+      // 街机式固定一屏：镜头锁定本关屏幕，不跟玩家横向滚动；保留少量纵向视差
+      targetCamX = cfg.x;
+      targetCamZ = (p.z - Z_MID) * CAM_Z_FOLLOW * dist;
     }
-    // 一张地图：镜头跟着大肥鱼，从公园门口一路跟到公园深处（1A → 1B → 2A 入口）
-    const pw = WX(p.x);
-    const baseCamX = clamp(pw + 0.5, CAM_X_MIN, CAM_X_MAX);
-    const inPark = clamp((pw + 2.4) / 1.4, 0, 1);
-    const micro = clamp(WX(cx), -1, 1) * 0.18 * inPark;
-    targetCamX = baseCamX + micro;
-    // 纵向视差：镜头只跟一部分 Z，剩下的由玩家在屏内走，近景/远景反向错开
-    targetCamZ = (p.z - Z_MID) * CAM_Z_FOLLOW;
+    feel.camX += (targetCamX - feel.camX) * Math.min(1, realDt * (cut.active ? 3.2 : 100));
+    feel.camZ += (targetCamZ - feel.camZ) * Math.min(1, realDt * 3.2);
+    feel.camDist += (dist - feel.camDist) * Math.min(1, realDt * 100);
+    dist = feel.camDist;
   }
-  feel.camX += (targetCamX - feel.camX) * Math.min(1, realDt * 3.2);
-  feel.camZ += (targetCamZ - feel.camZ) * Math.min(1, realDt * 3.2);
   feel.shakeT += realDt;
   const sh = feel.trauma * feel.trauma;
   const tt = feel.shakeT;
@@ -338,13 +614,119 @@ function updateCamera(realDt) {
   const zoom = feel.punch;
   cam.fov = camBase.fov - zoom * 2.8;
   cam.updateProjectionMatrix();
-  cam.position.set(feel.camX + sx, camBase.y + sy - zoom * 0.02, camBase.z + feel.camZ - zoom * 0.16);
-  cam.lookAt(feel.camX + sx * 0.4, camBase.lookY + sy * 0.4, camBase.lookZ + feel.camZ);
+  cam.position.set(feel.camX + sx, camBase.y * dist + sy - zoom * 0.02, camBase.z * dist + feel.camZ - zoom * 0.16);
+  cam.lookAt(feel.camX + sx * 0.4, camBase.lookY * dist + sy * 0.4, camBase.lookZ * dist + feel.camZ);
+  world.setFocus(feel.camX, p.z);
+}
+
+// ================= 关卡无缝衔接（镜头平移 + 玩家自动跑进下一屏） =================
+function hideCastMember(e) {
+  e.state = "wait";
+  e.ch.root.visible = false; e.tag.style.display = "none"; e.tag.style.opacity = 1;
+  e.perf.ghosts.clear(); e.perf.flash.hide();
+}
+// keep 可传单关或 [from, to]：转场时起点关的 NPC 留在原地被镜头甩在身后，终点关已就位等待镜头扫入
+function stageDynamicsHideExcept(keep) {
+  const on = typeof keep === "string" ? [keep] : keep;
+  const has = (ph) => on.indexOf(ph) >= 0;
+  if (!has("1A")) { pelicanModel.group.visible = false; pelTag.style.display = "none"; }
+  if (!has("1B")) {
+    [gem, doubao, glm].forEach(hideCastMember);
+    cut.active = false; ernieSeat.group.visible = false;
+  }
+  if (!has("2A")) {
+    [qwenA, qwenB, qwenC, qwenShop, hunyuan, hydrogen].forEach(hideCastMember);
+    hydrogenBalloon.group.visible = false; hunyuanBall.visible = false;
+    traffic2A.cars.forEach(function (c) { c.group.visible = false; });
+  }
+  if (!has("2B")) {
+    [kimi, grok, optimus].forEach(hideCastMember);
+    kimiSign.group.visible = false; car2B.group.visible = false; roadsterTag.style.display = "none";
+  }
+  if (!has("3A")) { [minimax, haiku, llama].forEach(hideCastMember); }
+}
+function startStagePan(to) {
+  if (stageTrans.active || scenePhase === to) return;
+  const from = scenePhase;
+  const fromCfg = STAGE_CAM[from] || STAGE_CAM["1A"];
+  const toCfg = STAGE_CAM[to] || STAGE_CAM["1A"];
+  const enter = STAGE_ENTER[to];
+  if (!enter) return;
+  if (to === "1B") oneB.entered = true;
+  else if (to === "2A") twoA.entered = true;
+  else if (to === "2B") twoB.entered = true;
+  else if (to === "3A") threeA.entered = true;
+  else if (to === "3B") threeB.entered = true;
+  keys.left = keys.right = keys.up = keys.down = false;
+  attackQueued = jumpQueued = dodgeQueued = skillQueued = false;
+  p.atkT = 0; p.atkHit = false; p.skillT = 0; p.skillHit = false; p.dodgeT = 0;
+  p.jump = 0; p.vj = 0; p.onGround = true; p.moving = false;
+  P.sSquash.reset(0); P.sTilt.reset(0);
+  stageDynamicsHideExcept([from, to]);
+  setStage3ASceneryVisible(to !== "3B"); // 转场途中保留 3A 樱花园，镜头扫入星穹舞台
+  if (to === "1B") prepare1B();
+  else if (to === "2A") prepare2A();
+  else if (to === "2B") prepare2B();
+  else if (to === "3A") prepare3A();
+  else if (to === "3B") { prepare3B(); threeB.fadeStarted = false; } // 星穹转场：先让镜头扫进星空舞台，临近抵达再暗场切入过场
+  const camFromX = feel.camX, distFrom = feel.camDist || fromCfg.dist || 1;
+  const camToX = toCfg.x, distTo = toCfg.dist || 1;
+  const delta = Math.abs(camToX - camFromX);
+  stageTrans.active = true; stageTrans.from = from; stageTrans.to = to;
+  stageTrans.t = 0; stageTrans.dustT = 0;
+  stageTrans.dur = clamp(0.35 + delta / 9.5, 1.0, 1.65);
+  stageTrans.camFromX = camFromX; stageTrans.camToX = camToX; stageTrans.distFrom = distFrom; stageTrans.distTo = distTo;
+  stageTrans.camX = camFromX; stageTrans.camDist = distFrom;
+  stageTrans.xFrom = WX(p.x); stageTrans.xTo = enter.x; stageTrans.zFrom = p.z; stageTrans.zTo = enter.z;
+  if (bossBar) bossBar.style.display = "none";
+  audio.sfx("jump");
+  showToast("前往 " + (STAGE_TITLE[to] || to) + " →", Math.min(1.6, stageTrans.dur));
+}
+function updateStagePan(dt) {
+  const T = stageTrans;
+  if (!T.active) return;
+  T.t = Math.min(T.dur, T.t + dt);
+  const k = T.dur > 0 ? T.t / T.dur : 1;
+  const e = k * k * (3 - 2 * k);
+  T.camX = T.camFromX + (T.camToX - T.camFromX) * e;
+  T.camDist = T.distFrom + (T.distTo - T.distFrom) * e;
+  if (T.to === "3B" && k > 0.62 && !threeB.fadeStarted) {
+    threeB.fadeStarted = true;
+    ui3b.fade(true); // 镜头扫过 3A 樱花园进入星穹舞台后，临走暗场遮掉 3A 布景切换
+  }
+  p.x = PX_WX(T.xFrom + (T.xTo - T.xFrom) * e);
+  p.z = T.zFrom + (T.zTo - T.zFrom) * e;
+  p.face = 1; p.moving = true; p.onGround = true; p.jump = 0; p.vj = 0; p.atkT = 0; p.dodgeT = 0; p.skillT = 0;
+  p.panPhase += dt * 13.5;
+  T.dustT += dt;
+  if (T.dustT >= 0.11) { T.dustT = 0; dustAt(p.x - 16, 2, p.z); }
+  if (T.from === "2A" || T.to === "2A") traffic2A.update(dt);
+  if (T.t >= T.dur) finishStagePan();
+}
+function finishStagePan() {
+  const T = stageTrans;
+  if (!T.active) return;
+  const to = T.to;
+  p.x = PX_WX(T.xTo); p.z = clamp(T.zTo, Z_MIN, Z_MAX); p.moving = false; p.face = 1; p.onGround = true; p.jump = 0; p.vj = 0;
+  keys.left = keys.right = keys.up = keys.down = false;
+  attackQueued = jumpQueued = dodgeQueued = skillQueued = false;
+  const cfg = STAGE_CAM[to] || STAGE_CAM["1A"];
+  feel.camX = cfg.x; feel.camDist = cfg.dist || 1; feel.camZ = 0;
+  T.active = false;
+  if (to === "1B") begin1B();
+  else if (to === "2A") begin2A();
+  else if (to === "2B") begin2B();
+  else if (to === "3A") begin3A();
+  else if (to === "3B") begin3B();
+  T.from = ""; T.to = ""; T.t = 0; T.camX = cfg.x; T.camDist = cfg.dist || 1;
 }
 
 // ---------- 输入 ----------
 function press(code, down) {
-  if (window.STORY_ACTIVE || cut.active || twoA.entered) return; // 开场剧情 / 1B 过场 / 2A 占位卡期间不响应战斗操作
+  if (scenePhase === "3B" && threeB.qte.active && down) {
+    if (code === "j" || code === "J") { qteHit(); return; }
+  }
+  if (window.STORY_ACTIVE || cut.active || stageTrans.active || threeB.cine || threeB.qte.active || ending.active) return; // 开场剧情 / 1B 过场 / 无缝转场 / 3B 过场与 QTE / 结局期间不响应战斗操作
   if (code === "ArrowLeft" || code === "a" || code === "A") keys.left = down;
   else if (code === "ArrowRight" || code === "d" || code === "D") keys.right = down;
   else if (code === "ArrowUp" || code === "w" || code === "W") keys.up = down;
@@ -364,7 +746,7 @@ window.addEventListener("keyup", function (ev) { press(ev.key, false); });
 // 动作按钮：手机右下角簇 / PC 横排共用
 const ACT_QUEUE = {
   dodge: function () { dodgeQueued = true; },
-  attack: function () { attackQueued = true; },
+  attack: function () { if (scenePhase === "3B" && threeB.qte.active) { qteHit(); return; } attackQueued = true; },
   jump: function () { jumpQueued = true; },
   skill: function () { skillQueued = true; }
 };
@@ -469,12 +851,37 @@ function dustAt(px, n, z) {
 function damageEnemy(e, dir, strength, opts) {
   opts = opts || {};
   if (e.state !== "walk") return false;
+  if (e === astra && (threeB.cine || threeB.qte.active || threeB.cleared)) return false; // 过场 / QTE / 结算期间 Astra 无敌
   const perf = e.perf, style = e.style;
   const w = 1 / style.weight;
   e.hp -= 1;
-  e.hitT = 0.55; e.stun = 0.95;
-  e.atkWind = 0; e.atkRecover = 0; e.atkHit = false; e.atkCD = Math.max(e.atkCD || 0, 0.5);
+  if (e === astra && e.hp > 0 && !threeB.halfTriggered && e.hp <= Math.floor(e.maxHp / 2)) {
+    // 半血：触发群星轰击 QTE（连点普攻打回去）
+    threeB.halfTriggered = true; threeB.pendingQte = true;
+    comicAt("星穹半血·群星将临！", e.x, GROUND - 400, "#ff7ad9", 32, e.z);
+    updateBossHud();
+  }
+  if (opts.fromAlly) {
+    // 友军 MiniMax 的麦克风只做轻硬直，不打断 Haiku 出刀，避免被无限连到死
+    e.hitT = 0.3; e.stun = 0.32;
+  } else {
+    e.hitT = 0.55; e.stun = 0.95;
+    e.atkWind = 0; e.atkRecover = 0; e.atkHit = false; e.atkCD = Math.max(e.atkCD || 0, 0.5);
+  }
   if (e.kind === "neutral") { e.angerT = 3.2; neutralMood(e, true); } // 中立单位挨打会反击
+  if (e === haiku && !opts.fromAlly) threeA.aggroT = 4.2; // 被玩家打中后优先盯玩家
+  // MiniMax 把 Haiku 打到 3 血就收手让玩家补刀（保证最后一击属于玩家，不会场外自动通关）
+  if (e === haiku && opts.fromAlly && e.hp <= 3 && !threeA.allyYield) {
+    threeA.allyYield = true; threeA.aggroT = 0;
+    comicAt("接下来交给你了，大肥鱼!", minimax.x, GROUND - 370, "#ee6780", 30, minimax.z);
+    audio.sfx("pop");
+  }
+  // 打断 Grok 的召唤技能（读条中被打 → 召唤失败，过一会儿重试）
+  if (e === grok && e.summonCast > 0) {
+    e.summonCast = 0; e.summonCD = 2.8;
+    comicAt("召唤被打断!", e.x, GROUND - 330, "#ffd84d", 28, e.z);
+    audio.sfx("pop");
+  }
   e.kvx = dir * (strength === 1 ? 345 : strength === 2 ? 440 : 590) * w;
   e.kvz = (e.z >= p.z ? 1 : -1) * (strength === 1 ? 0.5 : strength === 2 ? 0.8 : 1.2) * w;
   e.vj = (strength === 1 ? 255 : strength === 2 ? 335 : 455) * (0.85 + 0.15 * w);
@@ -515,29 +922,65 @@ function knockOut(e, dir, strength) {
   e.atkWind = 0; e.atkRecover = 0; e.atkHit = false;
   perf.sSquash.impulse(7 * style.squish);
   perf.sTilt.impulse(-dir * 4);
-  st.ko++; koEl.textContent = st.ko;
-  st.slowmo = Math.max(st.slowmo, FEEL.slowmoKO);
+  if (e.kind !== "ally") { st.ko++; koEl.textContent = st.ko; }
+  st.slowmo = Math.max(st.slowmo, e.kind === "ally" ? 0.2 : FEEL.slowmoKO);
   st.hitstop = Math.max(st.hitstop, FEEL.hitstopHeavy);
-  kickCamera(FEEL.shakeKO, FEEL.zoomKO);
+  kickCamera(e.kind === "ally" ? 0.35 : FEEL.shakeKO, e.kind === "ally" ? 0.18 : FEEL.zoomKO);
   audio.sfx("ko");
-  const words = pStyle.words.ko;
+  const words = e === astra ? ["星穹……落幕了……", "SOTA……吗……", "光……熄灭了……"] : e === haiku ? ["撒由那拉！"] : e.kind === "ally" ? ["MiniMax 倒下了…", "镜头…交给你了…", "唔…"] : pStyle.words.ko;
   comicAt(words[(Math.random() * words.length) | 0], e.x, GROUND - 340, "#ffb02e", 36, e.z);
   burstBubbles(e.x, GROUND - 200, 8, e.z);
   world.fx.spawnRing(WX(e.x), GROUND_Y + 0.1, e.z, 0xffd84d, { scale: 1.7, life: 0.5 });
   world.fx.spawnDebris(WX(e.x), 0.1, e.z + 0.05, "dust", 8);
-  // 1B 通关：击倒 Gemini 开放 2A 入口
-  if (e.kind === "boss" && !twoA.unlocked) {
+  // 1B 通关：击倒 Gemini 开放通往 2A 的屏幕出口
+  if (e === gem && !twoA.unlocked) {
     twoA.unlocked = true;
     twoA.hintCD = 0;
-    gate2A.setUnlocked(true);
     updateBossHud();
-    showToast("Gemini 被击倒！2A 入口已开放，继续往右走 →", 3.8);
+    showToast("Gemini 被击倒！继续往右走到屏幕边缘 → 进入 2A", 3.8);
+  }
+  // 2B 通关：击倒 Grok 后 Optimus 停机，屏幕右侧出口开放
+  if (e === grok && !twoB.cleared) {
+    twoB.cleared = true;
+    twoB.hintCD = 0;
+    if (optimus.state === "walk") {
+      optimus.hp = 0; optimus.state = "ko"; optimus.koT = 1.05;
+      optimus.kvx = (optimus.x >= e.x ? 1 : -1) * 520; optimus.kvz = -0.8;
+      optimus.vj = 420; optimus.jump = Math.max(optimus.jump, 2); optimus.flash = 1;
+      optimus.spin = 0; optimus.spinV = 720; optimus.bounces = 0;
+      refreshHp(optimus);
+      comicAt("Optimus 停机！", optimus.x, GROUND - 330, "#9fe8ff", 28, optimus.z);
+    }
+    updateBossHud();
+    showToast("Grok 被击倒！继续往右走到屏幕边缘 → 进入 3A", 4.0);
+  }
+  // 3A 通关：击倒 Haiku 后开放屏幕右侧出口
+  if (e === astra && !threeB.cleared) {
+    // 最终 Boss 击破：星穹落幕 → 稍后进入尾声（成为 SOTA → 梦醒 → 开向地平线）
+    threeB.cleared = true; threeB.winT = 0; threeB.pendingQte = false; threeB.activeSkill = null;
+    clearThreeBHostiles();
+    astraAura.visible = false;
+    if (bossBar) bossBar.style.display = "none";
+    updateBossHud();
+    showToast("Astra 被击倒！大肥鱼成为了 SOTA！", 3.8);
+    comicAt("SOTA 诞生！", PX_WX(ASTRA_X), GROUND - 370, "#ffe36b", 38, ASTRA_Z);
+    kickCamera(0.9, 0.45);
+  }
+  if (e === haiku && !threeA.cleared) {
+    threeA.cleared = true; threeA.hintCD = 0;
+    updateBossHud();
+    showToast("Haiku 被击倒！MiniMax 赢下了对打，继续往右走到屏幕边缘 →", 4.0);
+    if (minimax.state === "walk") {
+      minimax.walkPhase = 0; minimax.face = 1;
+      comicAt("赢啦！独家头条！", minimax.x, GROUND - 350, "#ee6780", 30, minimax.z);
+    }
   }
 }
 
 // 多米诺：被打飞的 AI 娘撞到同伴 → 连锁击飞
 function tryDomino(e) {
   if (e.state !== "walk" && e.state !== "ko") return;
+  if (e.kind === "ally") return; // 友军不会被玩家或 Haiku 当成骨牌撞伤
   if (e.dominoCD > 0) return;
   const speed = Math.abs(e.kvx || 0);
   if (speed < 180) return;
@@ -545,6 +988,7 @@ function tryDomino(e) {
   for (let i = 0; i < enemies.length; i++) {
     const o = enemies[i];
     if (o === e || o.state !== "walk") continue;
+    if (o.kind === "ally") continue;
     if (o.floatY > 0.06) continue; // 飘在空中的打不到
     const dx = o.x - e.x;
     if (Math.abs(dx) > 54) continue;
@@ -563,6 +1007,29 @@ function tryDomino(e) {
   }
 }
 
+// 2A 过马路：玩家的攻击/技能也能把来往车辆打飞（飞出的车暂时不撞人，落回车道口重新驶入）
+function hitTraffic2A(range, zTol, strength) {
+  const knocked = [];
+  if (scenePhase !== "2A") return knocked;
+  traffic2A.cars.forEach(function (c) {
+    if (c.flyT > 0) return;
+    const cx = PX_WX(c.x), dx = cx - p.x;
+    if (Math.abs(dx) > range + 96) return;
+    if (Math.abs((c.z - p.z) * PX_PER_M) > zTol + 222) return;
+    if (dx * p.face < -60 && strength !== 3) return;
+    const dir = dx >= 0 ? 1 : -1;
+    if (traffic2A.knock(c, dir, strength)) {
+      knocked.push({ x: cx, z: c.z });
+      burstStars(cx, GROUND - 210, strength === 3 ? 10 : 6, c.z);
+      burstBubbles(cx, GROUND - 160, strength === 3 ? 6 : 4, c.z);
+      world.fx.spawnRing(WX(cx), GROUND_Y + 0.55, c.z, 0xffe28a, { scale: strength === 3 ? 1.5 : 1.15, life: 0.34 });
+      world.fx.spawnDebris(WX(cx), 0.4, c.z, "dust", 8);
+      audio.sfx("hit");
+    }
+  });
+  return knocked;
+}
+
 function doHit() {
   const strength = p.step;
   const range = strength === 3 ? 235 : 195;
@@ -570,13 +1037,13 @@ function doHit() {
   const hitXs = [];
   let elevMiss = null;
   enemies.forEach(function (e) {
-    if (e.state !== "walk") return;
+    if (e.state !== "walk" || e.kind === "ally") return;
     const dx = e.x - p.x;
     if (Math.abs(dx) > range) return;
     if (Math.abs((e.z - p.z) * PX_PER_M) > zTol) return;
     if (dx * p.face < -30 && strength !== 3) return;
-    // 浮空单位：不跳起来打不到
-    if (e.floatY > 0.06 && p.jump < ELEV_JUMP_MIN) {
+    // 浮空单位：不跳起来打不到（Astra 虽悬浮但体型巨大，站在地面也能打到）
+    if (e !== astra && e.floatY > 0.06 && p.jump < ELEV_JUMP_MIN) {
       if (!elevMiss) elevMiss = e;
       return;
     }
@@ -592,6 +1059,17 @@ function doHit() {
       if (damagePelican(dir, strength)) pelHit = true;
     }
   }
+  // 2B：Roadster 车体（沿 X 轴横停/冲撞时也能打）
+  if (scenePhase === "2B" && twoB.phase === "car" && car2B.active && car2B.hp > 0) {
+    const cx = PX_WX(car2B.x), dxc = cx - p.x;
+    if (Math.abs(dxc) <= range + 70 && Math.abs((car2B.z - p.z) * PX_PER_M) <= zTol + 38 && !(dxc * p.face < -40 && strength !== 3)) {
+      const cdir = dxc >= 0 ? 1 : -1;
+      if (damageRoadster(cdir, strength)) hitXs.push(cx);
+    }
+  }
+  // 2A：来往车辆（打飞）
+  const carsHit = hitTraffic2A(range, zTol, strength);
+  carsHit.forEach(function (c) { hitXs.push(c.x); });
   // 顺手砸碎路边木箱
   const crates = world.fx.hitCrates(WX(p.x + p.face * 0.6), 0.46, p.face, strength, p.z, 0.62);
   if (crates > 0) {
@@ -614,6 +1092,7 @@ function doHit() {
     const words = heavy ? pStyle.words.heavy : pStyle.words.hit;
     const hx = hitXs.length ? (hitXs[0] + p.x) / 2 : (pel.x + p.x) / 2;
     comicAt(words[(Math.random() * words.length) | 0], hx + (Math.random() - 0.5) * 30, GROUND - 300, heavy ? "#ff8a3d" : "#ff5c7a", heavy ? 38 : 31, hitXs.length ? 0 : pel.z);
+    if (carsHit.length) comicAt(heavy ? "车子飞咯——！" : "哐！打飞了！", carsHit[0].x, GROUND - 375, "#ffd84d", 34, p.z);
     // 连击里程碑
     const ms = Math.floor(st.combo / 5);
     if (ms > st.milestone) {
@@ -677,11 +1156,11 @@ function startSkill() {
 function doSkillHit() {
   let hits = 0, elevMiss = null;
   enemies.forEach(function (e) {
-    if (e.state !== "walk") return;
+    if (e.state !== "walk" || e.kind === "ally") return;
     const dx = e.x - p.x;
     if (Math.abs(dx) > 300) return;
     if (Math.abs((e.z - p.z) * PX_PER_M) > 235) return;
-    if (e.floatY > 0.06 && p.jump < ELEV_JUMP_MIN) {
+    if (e !== astra && e.floatY > 0.06 && p.jump < ELEV_JUMP_MIN) {
       if (!elevMiss) elevMiss = e;
       return;
     }
@@ -692,6 +1171,18 @@ function doSkillHit() {
   if (pel.state === "ride" && Math.abs(pel.x - p.x) <= 330) {
     const dir = pel.x >= p.x ? 1 : -1;
     if (damagePelican(dir, 3)) hits++;
+  }
+  if (scenePhase === "2B" && twoB.phase === "car" && car2B.active && car2B.hp > 0) {
+    const cx = PX_WX(car2B.x);
+    if (Math.abs(cx - p.x) <= 360 && Math.abs((car2B.z - p.z) * PX_PER_M) <= 280) {
+      const dir = cx >= p.x ? 1 : -1;
+      if (damageRoadster(dir, 3)) hits++;
+    }
+  }
+  const carsHit = hitTraffic2A(300, 235, 3);
+  if (carsHit.length) {
+    hits += carsHit.length;
+    comicAt(carsHit.length > 1 ? "车子全飞啦！" : "车子飞咯——！", carsHit[0].x, GROUND - 380, "#ffd84d", 34, p.z);
   }
   const crates = world.fx.hitCrates(WX(p.x), 1.5, 0, 3, p.z, 1.15);
   if (crates > 0) comicAt("木箱全碎!", p.x, GROUND - 265, "#c98a4b", 28, p.z);
@@ -750,13 +1241,12 @@ function knockPelican(dir, strength) {
   burstStars(pel.x, GROUND - 230, 8, pel.z);
   world.fx.spawnRing(WX(pel.x), GROUND_Y + 0.1, pel.z, 0xffd84d, { scale: 1.8, life: 0.5 });
   world.fx.spawnDebris(WX(pel.x), 0.12, pel.z + 0.05, "dust", 10);
-  // 1A 通关：开放 1B 入口
+  // 1A 通关：开放屏幕右侧前往 1B 的出口
   if (!oneB.unlocked) {
     oneB.unlocked = true;
     oneB.hintCD = 0;
-    gate1B.setUnlocked(true);
     updateBossHud();
-    showToast("鹈鹕骑士被击倒！1B 入口已开放，继续往右走 →", 3.6);
+    showToast("鹈鹕骑士被击倒！继续往右走到屏幕边缘 → 进入 1B", 3.6);
   }
 }
 
@@ -815,9 +1305,6 @@ function updatePelican(dt, realDt) {
       }
     }
   }
-  gate1B.update(st.t, dt, oneB.unlocked);
-  if (scenePhase === "1A") gate2A.update(st.t, dt, false); // 2A 在 1A 阶段保持上锁
-  else gate2A.update(st.t, dt, twoA.unlocked);
 }
 
 function hurtPlayer(amount, dir) {
@@ -844,9 +1331,28 @@ function hurtPlayer(amount, dir) {
 }
 
 // ---------- 更新 ----------
+const _camDir = new THREE.Vector3();
+function arcadeWorldBounds(z) {
+  const cam = world.camera;
+  cam.getWorldDirection(_camDir);
+  const depth = (0.08 - cam.position.y) * _camDir.y + (z - cam.position.z) * _camDir.z;
+  const tanH = Math.tan(THREE.MathUtils.degToRad(cam.fov * 0.5)) * cam.aspect;
+  const lim = Math.max(0.85, depth * tanH * 0.86 - 0.3);
+  let left = cam.position.x - lim;
+  // 1A 开场下车点：保证大肥鱼从 Intro 站定的位置原样交接给主游戏（不被屏幕边缘夹走）
+  if (scenePhase === "1A") left = Math.min(left, INTRO_SPAWN.x - 0.05);
+  return [left, cam.position.x + lim];
+}
+// 街机式屏幕边界：按当前镜头与玩家纵深实时算可见范围，玩家走不出屏幕
 function currentXBounds() {
-  if (scenePhase === "1B") return [B1_X_MIN, twoA.unlocked ? PLAYER_X_MAX : GATE_2A_LOCK_PX];
-  return [PLAYER_X_MIN, oneB.unlocked ? PLAYER_X_MAX : GATE_LOCK_PX];
+  const b = arcadeWorldBounds(p.z);
+  return [PX_WX(b[0]), PX_WX(b[1])];
+}
+// 击飞/反弹时各屏敌人的横向夹取范围（大致在屏幕内弹回）
+function enemyCastBounds(e) {
+  const cfg = STAGE_CAM[scenePhase] || STAGE_CAM["1A"];
+  const half = scenePhase === "1A" ? 3.0 : scenePhase === "1B" ? 2.75 : 3.9;
+  return [PX_WX(cfg.x - half), PX_WX(cfg.x + half)];
 }
 // 实体阻挡：角色不能穿过敌人、鹈鹕和彼此
 function playerBlockXZ() {
@@ -854,7 +1360,7 @@ function playerBlockXZ() {
   for (let it = 0; it < 2; it++) {
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
-      if (e.state !== "walk" || e.floatY > 0.06) continue;
+      if (e.state !== "walk" || e.floatY > 0.06 || e.kind === "ally") continue;
       const r = PLAYER_R + (e.radius || 0.27);
       let dx = WX(p.x) - WX(e.x), dz = p.z - e.z, d = Math.hypot(dx, dz);
       if (d < r) {
@@ -874,6 +1380,18 @@ function playerBlockXZ() {
         p.z = clamp(p.z + (dz / d) * push, Z_MIN, Z_MAX);
       }
     }
+    // 2A 街边奶茶摊实体阻挡（矩形）
+    if (scenePhase === "2A") {
+      const px = WX(p.x), ox = px - MILKTEA2A.x, oz = p.z - MILKTEA2A.z;
+      const hw = MILKTEA2A.w / 2 + PLAYER_R, hd = MILKTEA2A.d / 2 + PLAYER_R;
+      if (Math.abs(ox) < hw && Math.abs(oz) < hd) {
+        if (hw - Math.abs(ox) < hd - Math.abs(oz)) {
+          p.x = PX_WX(MILKTEA2A.x + (ox >= 0 ? 1 : -1) * hw);
+        } else {
+          p.z = clamp(MILKTEA2A.z + (oz >= 0 ? 1 : -1) * hd, Z_MIN, Z_MAX);
+        }
+      }
+    }
     p.x = clamp(p.x, bounds[0], bounds[1]);
     p.z = clamp(p.z, Z_MIN, Z_MAX);
   }
@@ -881,14 +1399,17 @@ function playerBlockXZ() {
 function enemyBlockXZ(e) {
   if (e.state !== "walk") return;
   for (let it = 0; it < 2; it++) {
-    // 不穿玩家
-    const pr = (e.radius || 0.27) + PLAYER_R;
-    let dx = WX(e.x) - WX(p.x), dz = e.z - p.z, d = Math.hypot(dx, dz);
-    if (d < pr) {
-      if (d < 1e-4) { dx = e.x >= p.x ? 1 : -1; dz = 0; d = 1; }
-      const push = pr - d;
-      e.x += (dx / d) * push * PX_PER_M;
-      e.z = clamp(e.z + (dz / d) * push, Z_MIN, Z_MAX);
+    // 不穿玩家（友军 MiniMax 不挡玩家，方便玩家穿过她直面 Haiku）
+    let dx, dz, d;
+    if (e.kind !== "ally") {
+      const pr = (e.radius || 0.27) + PLAYER_R;
+      dx = WX(e.x) - WX(p.x); dz = e.z - p.z; d = Math.hypot(dx, dz);
+      if (d < pr) {
+        if (d < 1e-4) { dx = e.x >= p.x ? 1 : -1; dz = 0; d = 1; }
+        const push = pr - d;
+        e.x += (dx / d) * push * PX_PER_M;
+        e.z = clamp(e.z + (dz / d) * push, Z_MIN, Z_MAX);
+      }
     }
     // 不穿其他敌人
     for (let j = 0; j < enemies.length; j++) {
@@ -914,7 +1435,8 @@ function enemyBlockXZ(e) {
         e.z = clamp(e.z + (dz / d) * push, Z_MIN, Z_MAX);
       }
     }
-    e.x = clamp(e.x, CAST_X_MIN, CAST_X_MAX);
+    const xb = enemyCastBounds(e);
+    e.x = clamp(e.x, xb[0], xb[1]);
     e.z = clamp(e.z, Z_MIN, Z_MAX);
   }
 }
@@ -923,7 +1445,7 @@ function updatePlayer(dt) {
   attackQueued = false; jumpQueued = false; dodgeQueued = false; skillQueued = false;
   let target = null, best = 1e9;
   enemies.forEach(function (e) {
-    if (e.state !== "walk") return;
+    if (e.state !== "walk" || e.kind === "ally") return;
     if ((e.kind === "neutral" || e.kind === "float") && e.angerT <= 0) return;
     const d = Math.hypot(e.x - p.x, (e.z - p.z) * PX_PER_M);
     if (d < best) { best = d; target = e; }
@@ -973,20 +1495,33 @@ function updatePlayer(dt) {
     if (moveZ !== 0) p.z = clamp(p.z + moveZ * Z_MOVE_PX * dt * U, Z_MIN, Z_MAX);
   }
   playerBlockXZ();
-  // 撞到未开放的 1B 栏杆：提示先打倒鹈鹕；1B 里撞到 2A 栏杆：提示先击倒 Gemini
+  // 屏幕右缘出口：未清场只提示；清场后走到右缘切下一屏
   if (oneB.hintCD > 0) oneB.hintCD = Math.max(0, oneB.hintCD - dt);
-  if (scenePhase === "1A" && !oneB.unlocked && moveX > 0 && p.x >= xMax - 2 && p.atkT <= 0 && p.dodgeT <= 0 && oneB.hintCD <= 0) {
+  if (scenePhase === "1A" && !oneB.unlocked && moveX > 0 && p.x >= xMax - 1 && p.atkT <= 0 && p.dodgeT <= 0 && oneB.hintCD <= 0) {
     oneB.hintCD = 1.8;
     comicAt("先打倒鹈鹕骑士!", p.x, GROUND - 330, "#ffb02e", 26, p.z);
   }
   if (twoA.hintCD > 0) twoA.hintCD = Math.max(0, twoA.hintCD - dt);
-  if (scenePhase === "1B" && !twoA.unlocked && moveX > 0 && p.x >= xMax - 2 && p.atkT <= 0 && p.dodgeT <= 0 && twoA.hintCD <= 0) {
+  if (scenePhase === "1B" && !twoA.unlocked && moveX > 0 && p.x >= xMax - 1 && p.atkT <= 0 && p.dodgeT <= 0 && twoA.hintCD <= 0) {
     twoA.hintCD = 1.8;
     comicAt("先击倒 Gemini!", p.x, GROUND - 330, "#ffb02e", 26, p.z);
   }
-  // 走进 1B / 2A 入口
-  if (scenePhase === "1A" && oneB.unlocked && !oneB.entered && p.x >= ENTER_1B_PX) { enter1B(); return; }
-  if (scenePhase === "1B" && twoA.unlocked && !twoA.entered && p.x >= ENTER_2A_PX) { enter2A(); return; }
+  if (twoB.hintCD > 0) twoB.hintCD = Math.max(0, twoB.hintCD - dt);
+  if (scenePhase === "2B" && !twoB.cleared && moveX > 0 && p.x >= xMax - 1 && p.atkT <= 0 && p.dodgeT <= 0 && twoB.hintCD <= 0) {
+    twoB.hintCD = 1.8;
+    comicAt("先打倒 Grok 才能前进!", p.x, GROUND - 330, "#ffb02e", 26, p.z);
+  }
+  if (threeA.hintCD > 0) threeA.hintCD = Math.max(0, threeA.hintCD - dt);
+  if (scenePhase === "3A" && !threeA.cleared && moveX > 0 && p.x >= xMax - 1 && p.atkT <= 0 && p.dodgeT <= 0 && threeA.hintCD <= 0) {
+    threeA.hintCD = 1.8;
+    comicAt("先打倒 Haiku 才能前进!", p.x, GROUND - 330, "#ff9a5c", 26, p.z);
+  }
+  // 屏幕右缘无缝进下一屏：镜头缓动扫过去，玩家一路跑进新场景（1A→1B→2A→2B→3A），3A 清场后走到右缘进 3B 完工卡
+  if (scenePhase === "1A" && oneB.unlocked && !oneB.entered && moveX > 0 && p.x >= xMax - 1) { startStagePan("1B"); return; }
+  if (scenePhase === "1B" && twoA.unlocked && !twoA.entered && moveX > 0 && p.x >= xMax - 1) { startStagePan("2A"); return; }
+  if (scenePhase === "2A" && !twoB.entered && moveX > 0 && p.x >= xMax - 1) { startStagePan("2B"); return; }
+  if (scenePhase === "2B" && twoB.cleared && moveX > 0 && p.x >= xMax - 1) { startStagePan("3A"); return; }
+  if (scenePhase === "3A" && threeA.cleared && moveX > 0 && p.x >= xMax - 1) { startStagePan("3B"); return; }
 
   if (wantJump && p.onGround && p.atkT <= 0 && p.dodgeT <= 0 && p.skillT <= 0) {
     p.onGround = false; p.vj = 610; p.jump = 2;
@@ -1020,27 +1555,469 @@ function updatePlayer(dt) {
   updateCombatHud();
 }
 
-// 2A 占位通关卡
+// 走进已开放的 2A 入口：进入城市马路关卡（4 车道来往车辆 + 对面 Hunyuan / Hydrogen）
+function prepare2A() {
+  const Q = [qwenA, qwenB, qwenC, hunyuan, hydrogen, qwenShop];
+  Q.forEach(function (e, i) {
+    e.x = e.homeX; e.z = e.homeZ; e.face = (i < 3) ? 1 : -1; e.hp = e.maxHp; e.state = "wait";
+    resetEnemyTransforms(e);
+    e.ch.root.visible = true; e.tag.style.display = "none";
+    refreshHp(e); neutralMood(e, false);
+  });
+  hydrogen.floatY = hydrogen.hoverBase;
+  hydrogenBalloon.group.visible = false; hunyuanBall.visible = false;
+  traffic2A.reset();
+  traffic2A.cars.forEach(function (c) { c.group.visible = true; });
+}
+function begin2A() {
+  scenePhase = "2A";
+  stageDynamicsHideExcept("2A");
+  [qwenA, qwenB, qwenC, hunyuan, hydrogen, qwenShop].forEach(function (e) {
+    e.state = "walk"; e.ch.root.visible = true; e.tag.style.display = ""; refreshHp(e); neutralMood(e, false);
+  });
+  hydrogen.floatY = hydrogen.hoverBase;
+  hydrogenBalloon.group.visible = false; hunyuanBall.visible = false;
+  traffic2A.reset();
+  traffic2A.cars.forEach(function (c) { c.group.visible = true; });
+  updateBossHud(); updateCombatHud();
+  showToast("场景 2A · 小心来往车辆（攻击能把车打飞！），走到马路对面 →", 3.6);
+  audio.sfx("pop");
+}
+// 瞬移版（QA / 调试用；正式流程走 startStagePan 无缝推进）
 function enter2A() {
   if (twoA.entered) return;
   twoA.entered = true;
   keys.left = keys.right = keys.up = keys.down = false;
   attackQueued = jumpQueued = dodgeQueued = skillQueued = false;
-  const banner = document.getElementById("sceneBanner");
-  if (banner) {
-    const k = banner.querySelector(".scene-kicker");
-    const tt = banner.querySelector(".scene-title");
-    const dd = banner.querySelector(".scene-desc");
-    const bt = document.getElementById("bannerReplay");
-    if (k) k.textContent = "场景 1B · 通关";
-    if (tt) tt.textContent = "进入 2A";
-    if (dd) dd.innerHTML = "Gemini 已被击倒，2A 入口开放！<br>下一幕：马路（即将制作）";
-    if (bt) bt.textContent = "重玩关卡 1";
-    banner.hidden = false;
+  p.atkT = 0; p.skillT = 0; p.dodgeT = 0; p.atkHit = false; p.jump = 0; p.vj = 0; p.onGround = true; p.moving = false;
+  p.x = PX_WX(STAGE_ENTER["2A"].x); p.z = STAGE_ENTER["2A"].z; p.face = 1;
+  feel.camX = STAGE_CAM["2A"].x; feel.camDist = STAGE_CAM["2A"].dist; feel.camZ = 0;
+  stageDynamicsHideExcept("2A");
+  prepare2A();
+  begin2A();
+  updateCamera(0.016);
+}
+
+// ================= 场景 2B：Kimi 在路边举牌（中立，不被撞飞） → Grok 开着 1 滴血的 Roadster 冲来 → 打爆 Roadster → Grok + Optimus =================
+function prepare2B() {
+  [kimi, grok, optimus].forEach(function (e) {
+    e.state = "wait"; e.ch.root.visible = false; e.tag.style.display = "none";
+    e.x = e.homeX; e.z = e.homeZ; e.face = -1; e.hp = e.maxHp; resetEnemyTransforms(e); refreshHp(e);
+  });
+  // 镜头从 2A 扫过来时：Kimi 先举着「国模完蛋了」站在街边，Grok 的 Roadster 还没冲进来
+  kimi.x = PX_WX(28.55); kimi.z = -0.92; kimi.face = -1; kimi.hp = kimi.maxHp; kimi.state = "wait";
+  resetEnemyTransforms(kimi); kimi.ch.root.visible = true; kimi.tag.style.display = "none"; refreshHp(kimi); neutralMood(kimi, false);
+  grok.x = PX_WX(27.6); grok.z = 0.5; grok.hp = grok.maxHp; grok.state = "wait";
+  grok.summonCast = 0; grok.summonCD = 0.4; grok.tag.style.display = "none";
+  resetEnemyTransforms(grok); grok.ch.root.visible = false;
+  optimus.x = PX_WX(29.3); optimus.z = 1.35; optimus.hp = optimus.maxHp; optimus.state = "wait";
+  optimus.ch.root.visible = false; optimus.tag.style.display = "none";
+  twoB.phase = "idle"; twoB.cleared = false; twoB.hintCD = 0;
+  twoB.optimusSummoned = false; twoB.summonX = null; twoB.summonZ = null; twoB.getupT = 0; twoB.summonPulseT = 0;
+  kimiSign.group.visible = true;
+  kimiSign.group.position.set(WX(kimi.x) - 0.05, GROUND_Y - 0.02, kimi.z + 0.12);
+  kimiSign.group.rotation.z = 0;
+  car2B.active = false; car2B.mode = "idle"; car2B.hp = car2B.maxHp; car2B.maxHp = 1; car2B.group.visible = false;
+  refreshRoadsterHp(); roadsterTag.style.display = "none";
+}
+function begin2B() {
+  twoB.entered = true; twoB.phase = "intro"; twoB.cleared = false; twoB.hintCD = 0;
+  scenePhase = "2B";
+  stageDynamicsHideExcept("2B");
+  [kimi, grok, optimus].forEach(function (e) { e.ch.root.visible = false; e.tag.style.display = "none"; });
+  // Kimi 在场举牌
+  kimi.x = PX_WX(28.55); kimi.z = -0.92; kimi.face = -1; kimi.hp = kimi.maxHp; kimi.state = "walk";
+  resetEnemyTransforms(kimi); kimi.ch.root.visible = true; kimi.tag.style.display = ""; refreshHp(kimi); neutralMood(kimi, false);
+  // Grok 在驾驶座
+  grok.x = PX_WX(27.6); grok.z = 0.5; grok.face = -1; grok.hp = grok.maxHp; grok.state = "car";
+  grok.summonCast = 0; grok.summonCD = 0.4; grok.tag.style.display = "none";
+  resetEnemyTransforms(grok); grok.state = "car"; grok.ch.root.visible = true;
+  optimus.x = PX_WX(29.3); optimus.z = 1.35; optimus.hp = optimus.maxHp; optimus.state = "wait";
+  optimus.ch.root.visible = false; optimus.tag.style.display = "none";
+  twoB.optimusSummoned = false; twoB.summonX = null; twoB.summonZ = null; twoB.summonPulseT = 0;
+  kimiSign.group.visible = true; kimiSign.group.position.set(WX(kimi.x) - 0.05, GROUND_Y, kimi.z + 0.1); kimiSign.group.rotation.z = 0;
+  // Roadster 从右侧冲入
+  car2B.x = 33.45; car2B.z = 0.5; car2B.homeX = 27.35; car2B.hp = car2B.maxHp; car2B.maxHp = 1;
+  car2B.mode = "intro"; car2B.timer = 0; car2B.dir = -1; car2B.hitT = 0; car2B.active = false; car2B.wheelSpin = 0;
+  car2B.group.visible = true; car2B.group.position.set(car2B.x, 0.085, car2B.z);
+  car2B.group.rotation.set(0, Math.PI, 0);
+  refreshRoadsterHp(); roadsterTag.style.display = "none";
+  updateBossHud(); updateCombatHud();
+  showToast("场景 2B · Kimi 在路边举牌，Grok 开着 1 滴血的 Roadster 冲过来了！", 3.4);
+  audio.sfx("stun");
+}
+function enter2B() {
+  if (twoB.entered) return;
+  twoB.entered = true; twoB.phase = "intro"; twoB.cleared = false; twoB.hintCD = 0;
+  scenePhase = "2B";
+  keys.left = keys.right = keys.up = keys.down = false;
+  attackQueued = jumpQueued = dodgeQueued = skillQueued = false;
+  p.atkT = 0; p.skillT = 0; p.dodgeT = 0; p.atkHit = false; p.jump = 0; p.vj = 0; p.onGround = true; p.moving = false;
+  p.x = PX_WX(STAGE_ENTER["2B"].x); p.z = STAGE_ENTER["2B"].z; p.face = 1;
+  feel.camX = STAGE_CAM["2B"].x; feel.camDist = STAGE_CAM["2B"].dist; feel.camZ = 0;
+  stageDynamicsHideExcept("2B");
+  prepare2B();
+  begin2B();
+  updateCamera(0.016);
+}
+
+function damageRoadster(dir, strength) {
+  if (!car2B.active || car2B.hp <= 0 || twoB.phase !== "car") return false;
+  car2B.hp -= 1; car2B.hitT = 0.42;
+  car2B.x = clamp(car2B.x + dir * (strength === 3 ? 0.28 : 0.12), 25.7, 38.6);
+  refreshRoadsterHp(); updateBossHud();
+  kickCamera(strength === 3 ? 0.4 : 0.22, strength === 3 ? 0.3 : 0.12);
+  audio.sfx("hit");
+  if (Math.random() < 0.55) audio.sfx("slap");
+  comicAt(["哐!", "车壳凹了!", "别砸我车!", "咔嚓!"][(Math.random() * 4) | 0], PX_WX(car2B.x), GROUND - 330, "#ff7a9c", 30, car2B.z);
+  burstStars(PX_WX(car2B.x), GROUND - 210, strength === 3 ? 9 : 5, car2B.z);
+  world.fx.spawnDebris(WX(PX_WX(car2B.x)), 0.55, car2B.z + 0.05, "dust", 5);
+  world.fx.spawnRing(WX(PX_WX(car2B.x)), 0.5, car2B.z, 0xfff1dc, { scale: 1.2, life: 0.3 });
+  if (car2B.hp <= 0) breakRoadster(dir);
+  return true;
+}
+
+function grokSeat() {
+  const left = car2B.dir < 0;
+  return {
+    x: car2B.x + (left ? 0.34 : -0.34),
+    z: car2B.z + (left ? -0.26 : 0.26),
+    yaw: (left ? -1 : 1) * (Math.PI / 2 - 0.18)
+  };
+}
+function grokCarPose(dt) {
+  const s = grokSeat(), t = st.t;
+  const pose = makePose();
+  pose.px = s.x; pose.py = 0.14 + Math.abs(Math.sin(t * 7.5)) * 0.014; pose.pz = s.z;
+  pose.yaw = s.yaw; pose.face = "open";
+  pose.tiltZ = Math.sin(t * 3.2) * 0.018 + (car2B.mode === "aim" ? Math.sin(t * 34) * 0.03 : 0);
+  pose.rigY = 0; pose.sx = 1; pose.sy = 1; pose.sz = 1;
+  pose.torso = [0.12, Math.sin(t * 4) * 0.06, 0];
+  pose.head = [0.02, Math.sin(t * 2.2) * 0.16, 0];
+  pose.armA = [-1.05, 0, -0.22]; pose.armB = [-1.05, 0, 0.22];
+  pose.forearmA = [-0.62, 0, 0]; pose.forearmB = [-0.62, 0, 0];
+  pose.footA = [-0.2, 0, 0]; pose.footB = [-0.2, 0, 0];
+  pose.shinA = [0.3, 0, 0]; pose.shinB = [0.3, 0, 0];
+  pose.tailL = [Math.sin(t * 3.1) * 0.18, 0, 0]; pose.tailR = [Math.sin(t * 3.1 + 0.8) * 0.18, 0, 0];
+  pose.hairback = [-0.12 + Math.sin(t * 2.4) * 0.05, 0, 0];
+  applyPose(grok.ch, pose);
+}
+
+function breakRoadster(dir) {
+  car2B.active = false; car2B.mode = "wreck"; car2B.group.visible = false;
+  roadsterTag.style.display = "none";
+  twoB.phase = "fall";
+  twoB.optimusSummoned = false; twoB.getupT = 0; twoB.summonPulseT = 0;
+  // 爆炸演出
+  st.slowmo = Math.max(st.slowmo, FEEL.slowmoFinisher); st.hitstop = Math.max(st.hitstop, FEEL.hitstopHeavy);
+  kickCamera(0.95, 0.55);
+  audio.sfx("ko"); audio.sfx("hit");
+  for (let i = 0; i < 4; i++) {
+    world.fx.spawnRing(car2B.x + (Math.random() - 0.5) * 0.8, 0.25 + i * 0.16, car2B.z, [0xffd84d, 0xff8a3d, 0xfff1dc, 0xff5a7a][i], { scale: 1.2 + i * 0.35, life: 0.45 + i * 0.08 });
   }
+  burstBubbles(PX_WX(car2B.x), GROUND - 180, 16, car2B.z);
+  burstStars(PX_WX(car2B.x), GROUND - 230, 14, car2B.z);
+  world.fx.spawnDebris(WX(PX_WX(car2B.x)), 0.5, car2B.z, "dust", 16);
+  comicAt("Roadster 报废！Grok 被甩飞了！", PX_WX(car2B.x), GROUND - 360, "#ff8a3d", 34, car2B.z);
+  // Grok 从驾驶座被抛飞出去（落地动画后再起身）
+  const seat = grokSeat();
+  grok.state = "fall"; grok.tag.style.display = "none"; grok.ch.root.visible = true;
+  grok.summonCast = 0; grok.summonCD = 0.4;
+  resetEnemyTransforms(grok);
+  grok.state = "fall";
+  grok.fall = {
+    t: 0, x: seat.x, z: seat.z, y: 0.2,
+    vx: car2B.dir * 2.3, vy: 3.9, vz: -0.95,
+    spin: 0, spinV: car2B.dir * 9.5, bounced: false, face: p.x >= PX_WX(seat.x) ? 1 : -1
+  };
+  grok.x = PX_WX(seat.x); grok.z = seat.z;
+  updateBossHud(); updateCombatHud();
+  showToast("Roadster 被打爆！Grok 被甩出车外——小心她爬起来放技能！", 3.8);
+}
+
+function popToastFor2B() {
+  showToast("Grok 发动技能·召唤 Optimus！", 3.0);
+}
+
+function hitByRoadster() {
+  if (p.hurtCD > 0 || p.dodgeT > 0) return;
+  const px = WX(p.x), side = px < car2B.x ? -1 : 1;
+  hurtPlayer(12, side);
+  p.z = clamp(p.z + (p.z >= car2B.z ? 0.46 : -0.46), Z_MIN, Z_MAX);
+  const bounds = currentXBounds();
+  p.x = clamp(p.x + side * 0.3 * PX_PER_M, bounds[0], bounds[1]);
+  p.jump = 0; p.vj = 0; p.onGround = true; p.atkT = 0; p.atkHit = true; p.dodgeT = 0;
+  kickCamera(0.62, 0.32);
+  world.fx.spawnRing(px, 0.12, p.z, 0xff9ab5, { scale: 1.5, life: 0.36 });
+  world.fx.spawnDebris(px, 0.15, p.z, "dust", 10);
+  comicAt("被 Roadster 撞到了!", p.x, GROUND - 390, "#ff5a7a", 34, p.z);
+  audio.sfx("stun");
+}
+
+function prepare3A() {
+  [minimax, haiku, llama].forEach(function (e) {
+    e.state = "wait"; e.x = e.homeX; e.z = e.homeZ; e.hp = e.maxHp; e.face = -1;
+    resetEnemyTransforms(e);
+    e.ch.root.visible = true; e.tag.style.display = "none"; e.tag.style.opacity = 1;
+    refreshHp(e); neutralMood(e, false);
+  });
+  threeA.cleared = false; threeA.aggroT = 0; threeA.hintCD = 0; threeA.cheered = false; threeA.allyYield = false;
+  haiku.skillCD = 0; haiku.atkType = "slash";
+}
+function begin3A() {
+  scenePhase = "3A";
+  stageDynamicsHideExcept("3A");
+  [minimax, haiku, llama].forEach(function (e) {
+    e.state = "walk"; e.ch.root.visible = true; e.tag.style.display = ""; e.tag.style.opacity = 1;
+    resetEnemyTransforms(e); refreshHp(e);
+  });
+  minimax.x = minimax.homeX; minimax.z = minimax.homeZ; minimax.face = 1; minimax.atkCD = 0.9;
+  haiku.x = haiku.homeX; haiku.z = haiku.homeZ; haiku.face = -1; haiku.atkCD = 1.5; haiku.atkTarget = "ally";
+  haiku.skillCD = 3.2; haiku.atkType = "slash";
+  llama.x = llama.homeX; llama.z = llama.homeZ; llama.face = -1;
+  neutralMood(llama, false);
+  updateBossHud(); updateCombatHud();
+  showToast("场景 3A · MiniMax 与 Haiku 正在对打！击倒 Haiku 才能前进 →", 4.0);
+  comicAt("DOMO，HAIKU DESU！", haiku.x, GROUND - 420, "#ff9a5c", 32, haiku.z);
+  audio.sfx("spawn");
+}
+function enter3A() {
+  if (threeA.entered) return;
+  threeA.entered = true; threeA.cleared = false; threeA.aggroT = 0; threeA.hintCD = 0; threeA.cheered = false; threeA.allyYield = false;
+  scenePhase = "3A";
+  keys.left = keys.right = keys.up = keys.down = false;
+  attackQueued = jumpQueued = dodgeQueued = skillQueued = false;
+  p.atkT = 0; p.skillT = 0; p.dodgeT = 0; p.atkHit = false; p.jump = 0; p.vj = 0; p.onGround = true; p.moving = false;
+  p.x = PX_WX(STAGE_ENTER["3A"].x); p.z = STAGE_ENTER["3A"].z; p.face = 1;
+  feel.camX = STAGE_CAM["3A"].x; feel.camDist = STAGE_CAM["3A"].dist; feel.camZ = 0;
+  stageDynamicsHideExcept("3A");
+  prepare3A();
+  begin3A();
+  updateCamera(0.016);
+}
+function enter3B() {
+  if (scenePhase === "3B") return;
+  stageDynamicsHideExcept("3B");
+  prepare3B();
+  p.x = PX_WX(STAGE_ENTER["3B"].x); p.z = STAGE_ENTER["3B"].z; p.face = 1;
+  p.atkT = 0; p.skillT = 0; p.dodgeT = 0; p.atkHit = false; p.jump = 0; p.vj = 0; p.onGround = true; p.moving = false;
+  feel.camX = STAGE_CAM["3B"].x; feel.camDist = STAGE_CAM["3B"].dist; feel.camZ = 0;
+  begin3B();
+  updateCamera(0.016);
+}
+
+function summonPulse() {
+  const sx = twoB.summonX != null ? twoB.summonX : WX(grok.x) + 1.2;
+  const sz = twoB.summonZ != null ? twoB.summonZ : grok.z + 0.4;
+  world.fx.spawnRing(sx, 0.11, sz, [0xff7ac8, 0xffd84d, 0xa99cff][(Math.random() * 3) | 0], { scale: 0.55 + Math.random() * 0.45, life: 0.3 });
+  if (Math.random() < 0.65) world.fx.spawnBubble(sx + (Math.random() - 0.5) * 0.7, 0.3 + Math.random() * 0.9, sz + 0.2, 0.052);
+  if (Math.random() < 0.5) world.fx.spawnStar(sx + (Math.random() - 0.5) * 0.8, 0.35 + Math.random() * 1.0, sz + 0.25, { speed: 0.5, up: 0.4, grav: 1.2, life: 0.45 });
+}
+function finishOptimusSummon(e) {
+  if (twoB.optimusSummoned) return;
+  twoB.optimusSummoned = true;
+  const sx = twoB.summonX != null ? twoB.summonX : WX(e.x) + 1.3;
+  const sz = clamp(twoB.summonZ != null ? twoB.summonZ : e.z + 0.45, Z_MIN, Z_MAX);
+  optimus.x = PX_WX(sx); optimus.z = sz; optimus.face = p.x >= optimus.x ? 1 : -1;
+  optimus.hp = optimus.maxHp; optimus.state = "walk";
+  resetEnemyTransforms(optimus);
+  optimus.jump = 330; optimus.vj = 0; optimus.stun = 0.78; optimus.popT = 0.26; optimus.flash = 0.9; optimus.atkCD = 0.8;
+  optimus.ch.root.visible = true; optimus.tag.style.display = ""; refreshHp(optimus);
+  for (let i = 0; i < 3; i++) world.fx.spawnRing(sx, 0.12 + i * 0.1, sz, [0xff7ac8, 0xffd84d, 0x9fe8ff][i], { scale: 1.3 + i * 0.3, life: 0.45 + i * 0.1 });
+  burstBubbles(PX_WX(optimus.x), GROUND - 160, 12, sz);
+  burstStars(PX_WX(optimus.x), GROUND - 190, 10, sz);
+  kickCamera(0.35, 0.25);
+  audio.sfx("spawn"); audio.sfx("pop");
+  popToastFor2B();
+  comicAt("出来吧，Optimus！", e.x, GROUND - 360, "#ffd84d", 30, e.z);
   updateBossHud();
-  updateCombatHud();
-  audio.sfx("pop");
+}
+
+function updateGrokFall(dt) {
+  const F = grok.fall; if (!F) return;
+  F.t += dt; F.vy -= 9.5 * dt;
+  F.x += F.vx * dt; F.z = clamp(F.z + F.vz * dt, Z_MIN, Z_MAX); F.y += F.vy * dt;
+  F.spin += F.spinV * dt;
+  grok.x = PX_WX(F.x); grok.z = F.z;
+  if (F.y <= 0.09 && F.vy < 0) {
+    F.y = 0.09;
+    if (!F.bounced && F.vy < -2.2) {
+      F.bounced = true; F.vy = -F.vy * 0.32; F.vx *= 0.45; F.vz *= 0.45; F.spinV *= 0.4;
+      dustAt(PX_WX(F.x), 8, F.z); kickCamera(0.25, 0.1); audio.sfx("pop");
+      world.fx.spawnRing(F.x, 0.1, F.z, 0xfff1dc, { scale: 1.0, life: 0.28 });
+      comicAt("哎哟!", PX_WX(F.x), GROUND - 300, "#ff9ab5", 28, F.z);
+    } else {
+      F.x = clamp(F.x, STAGE_CAM["2B"].x - 2.1, STAGE_CAM["2B"].x + 2.1);
+      dustAt(PX_WX(F.x), 12, F.z);
+      world.fx.spawnRing(F.x, 0.1, F.z, 0xffd84d, { scale: 1.4, life: 0.36 });
+      kickCamera(0.4, 0.18); audio.sfx("stun");
+      comicAt("我的 Roadster！", PX_WX(F.x), GROUND - 330, "#ffd84d", 30, F.z);
+      twoB.phase = "getup"; grok.state = "getup"; twoB.getupT = 0;
+      return;
+    }
+  }
+  const pose = makePose();
+  pose.px = F.x; pose.py = F.y; pose.pz = F.z;
+  pose.yaw = F.spin; pose.tiltZ = Math.sin(F.t * 11) * 0.25; pose.tiltX = F.spin * 0.25;
+  pose.sx = 1; pose.sy = 1; pose.sz = 1; pose.face = "tight";
+  pose.armA = [-2.2 + Math.sin(F.t * 22) * 0.4, 0, -0.6]; pose.armB = [-2.2 - Math.sin(F.t * 22) * 0.4, 0, 0.6];
+  pose.forearmA = [-0.45, 0, 0]; pose.forearmB = [-0.45, 0, 0];
+  pose.footA = [0.5 + Math.sin(F.t * 20) * 0.3, 0, 0]; pose.footB = [-0.4 - Math.sin(F.t * 20) * 0.3, 0, 0];
+  pose.shinA = [0.7, 0, 0]; pose.shinB = [0.6, 0, 0];
+  pose.tailL = [Math.sin(F.t * 18) * 0.5, 0, 0]; pose.tailR = [-Math.sin(F.t * 18) * 0.5, 0, 0];
+  applyPose(grok.ch, pose);
+}
+function updateGrokGetup(dt) {
+  const F = grok.fall || { x: WX(grok.x), z: grok.z, face: -1 };
+  twoB.getupT += dt;
+  const k = Math.min(1, twoB.getupT / 0.62);
+  const pose = makePose();
+  pose.px = F.x; pose.py = 0.08 + Math.sin(k * Math.PI) * 0.04; pose.pz = F.z;
+  pose.yaw = (F.face || -1) * (Math.PI / 2 - 0.22);
+  pose.tiltZ = (1 - k) * 0.65 * (F.face || -1); pose.tiltX = (1 - k) * 0.2;
+  pose.rigY = (1 - k) * -0.05;
+  pose.sx = 1 - (1 - k) * 0.08; pose.sy = 0.72 + 0.28 * k; pose.sz = pose.sx;
+  pose.torso = [0.35 * (1 - k), 0, 0];
+  pose.head = [-0.15 * (1 - k), Math.sin(st.t * 8) * 0.05, 0];
+  pose.armA = [-0.5 - 0.4 * (1 - k), 0, -0.3]; pose.armB = [-0.5 - 0.4 * (1 - k), 0, 0.3];
+  pose.forearmA = [-0.6, 0, 0]; pose.forearmB = [-0.6, 0, 0];
+  pose.footA = [0.5 * (1 - k), 0, 0]; pose.footB = [-0.4 * (1 - k), 0, 0];
+  pose.shinA = [0.7 * (1 - k), 0, 0]; pose.shinB = [0.6 * (1 - k), 0, 0];
+  pose.tailL = [Math.sin(k * Math.PI) * 0.35, 0, 0]; pose.tailR = [-Math.sin(k * Math.PI) * 0.35, 0, 0];
+  pose.face = "tight";
+  applyPose(grok.ch, pose);
+  if (k >= 1) {
+    grok.x = PX_WX(F.x); grok.z = clamp(F.z, Z_MIN, Z_MAX);
+    grok.state = "walk"; grok.face = F.face || -1; grok.hp = grok.maxHp;
+    grok.atkCD = 0.3; grok.summonCast = 0; grok.summonCD = 0.35;
+    resetEnemyTransforms(grok);
+    grok.ch.root.visible = true; grok.tag.style.display = ""; refreshHp(grok);
+    twoB.phase = "fight";
+    updateBossHud(); updateCombatHud();
+    showToast("Grok 爬起来了！小心她的技能·召唤 Optimus（可打断）！", 3.6);
+    comicAt("竟敢打爆我的 Roadster！", grok.x, GROUND - 350, "#ffd84d", 30, grok.z);
+    audio.sfx("spawn");
+  }
+}
+
+function update2B(dt) {
+  // 抗议牌跟随 Kimi（举着时显示）
+  if (scenePhase === "2B" && kimi.state === "walk") {
+    kimiSign.group.visible = true;
+    kimiSign.group.position.set(WX(kimi.x) - 0.05, GROUND_Y - 0.02 + Math.sin(st.t * 2.2) * 0.015, kimi.z + 0.12);
+    kimiSign.group.rotation.z = Math.sin(st.t * 1.6) * 0.035;
+  } else {
+    kimiSign.group.visible = false;
+  }
+  // Roadster 名牌
+  if (scenePhase === "2B" && (twoB.phase === "intro" || twoB.phase === "car") && car2B.active || (scenePhase === "2B" && twoB.phase === "intro")) {
+    const pr = world.project(car2B.x, 1.5, car2B.z);
+    const vw = window.innerWidth || 738, vh = window.innerHeight || 431;
+    if (pr.x > 20 && pr.x < vw - 20 && pr.y > 0) {
+      roadsterTag.style.display = "";
+      roadsterTag.style.left = clamp(pr.x, 76, Math.max(76, vw - 76)) + "px";
+      roadsterTag.style.top = Math.min(vh - 6, Math.max(148, pr.y)) + "px";
+    } else roadsterTag.style.display = "none";
+  } else roadsterTag.style.display = "none";
+
+  if (scenePhase !== "2B") return;
+  // 车体位置/姿态
+  const showCar = (twoB.phase === "intro" || twoB.phase === "car") && car2B.hp > 0;
+  car2B.group.visible = showCar;
+  if (showCar) {
+    car2B.group.position.set(car2B.x + (car2B.hitT > 0 ? Math.sin(st.t * 80) * 0.015 : 0), 0.085, car2B.z);
+    car2B.group.rotation.y = car2B.dir > 0 ? 0 : Math.PI;
+    const tilt = car2B.mode === "aim" ? Math.sin(st.t * 45) * 0.02 : (car2B.mode === "dash" ? -car2B.dir * 0.035 : 0);
+    car2B.group.rotation.z = tilt;
+    car2B.wheelSpin += dt * (car2B.mode === "dash" ? 20 : (twoB.phase === "intro" ? 16 : (car2B.mode === "return" ? 11 : 0)));
+    car2B.model.wheels.forEach(function (w) { w.spin.rotation.z = car2B.wheelSpin; });
+    if (car2B.hitT > 0) car2B.hitT = Math.max(0, car2B.hitT - dt);
+  }
+  // Grok：开车中 → 被甩飞 → 爬起 → 战斗（施放召唤技能）
+  if (twoB.phase === "intro" || twoB.phase === "car") {
+    grok.state = "car"; grok.ch.root.visible = true; grok.tag.style.display = "none";
+    grokCarPose(dt);
+  } else if (twoB.phase === "fall") {
+    updateGrokFall(dt);
+  } else if (twoB.phase === "getup") {
+    updateGrokGetup(dt);
+  } else if (twoB.phase === "fight" && grok.state === "walk" && grok.summonCast > 0) {
+    twoB.summonPulseT = (twoB.summonPulseT || 0) + dt;
+    if (twoB.summonPulseT > 0.11) { twoB.summonPulseT = 0; summonPulse(); }
+  }
+  if (twoB.phase === "intro") {
+    car2B.dir = -1;
+    car2B.x -= 6.2 * dt;
+    if (car2B.x <= car2B.homeX) {
+      car2B.x = car2B.homeX; twoB.phase = "car"; car2B.mode = "idle"; car2B.timer = 0; car2B.active = true; car2B.dir = -1;
+      updateBossHud();
+      showToast("Roadster 刹停在你面前——只剩 1 滴血，打它逼 Grok 下车！", 3.6);
+    }
+  } else if (twoB.phase === "car") {
+    car2B.timer += dt;
+    if (car2B.mode === "idle") {
+      car2B.dir = -1;
+      if (car2B.timer > 1.75) {
+        car2B.mode = "aim"; car2B.timer = 0;
+        comicAt("嘀嘀——！", PX_WX(car2B.x), GROUND - 320, "#ff5a7a", 28, car2B.z);
+        audio.sfx("stun");
+      }
+    } else if (car2B.mode === "aim") {
+      if (car2B.timer > 0.55) {
+        car2B.mode = "dash"; car2B.timer = 0;
+        car2B.dir = p.x >= PX_WX(car2B.x) ? 1 : -1;
+      }
+    } else if (car2B.mode === "dash") {
+      car2B.x = clamp(car2B.x + car2B.dir * 6.1 * dt, 25.4, 31.1);
+      const px = WX(p.x);
+      if (Math.abs(px - car2B.x) <= 1.62 + PLAYER_R && Math.abs(p.z - car2B.z) <= 0.68 + PLAYER_R) hitByRoadster();
+      if (car2B.timer > 0.52) {
+        car2B.mode = "return"; car2B.timer = 0;
+        car2B.dir = car2B.x > car2B.homeX ? -1 : 1;
+      }
+    } else if (car2B.mode === "return") {
+      const dx = car2B.homeX - car2B.x;
+      if (Math.abs(dx) < 0.08) {
+        car2B.x = car2B.homeX; car2B.mode = "idle"; car2B.timer = 0; car2B.dir = -1;
+      } else {
+        car2B.dir = dx > 0 ? 1 : -1;
+        car2B.x += car2B.dir * 4.4 * dt;
+      }
+    }
+  }
+}
+
+// ---------- 2A 车辆：循环行驶 + 撞到玩家判定（闪避无敌帧 / 受伤无敌帧内不重复撞） ----------
+function hitByCar(car) {
+  if (p.hurtCD > 0 || p.dodgeT > 0 || scenePhase !== "2A") return;
+  const px = WX(p.x);
+  const side = px < car.x ? -1 : 1;
+  hurtPlayer(14, side);
+  const bounds = currentXBounds();
+  p.z = clamp(p.z + car.dir * 0.42, Z_MIN, Z_MAX);
+  p.x = clamp(p.x + side * 0.26 * PX_PER_M, bounds[0], bounds[1]);
+  p.jump = 0; p.vj = 0; p.onGround = true;
+  p.atkT = 0; p.atkHit = true; p.dodgeT = 0;
+  kickCamera(0.58, 0.3);
+  world.fx.spawnRing(WX(p.x), 0.1, p.z, 0xfff1dc, { scale: 1.3, life: 0.32 });
+  dustAt(p.x, 8, p.z);
+  comicAt("看车!", p.x, GROUND - 390, "#ff6b6b", 34, p.z);
+  audio.sfx("stun");
+}
+function updateTraffic2A(dt) {
+  traffic2A.update(dt);
+  if (scenePhase !== "2A") return;
+  if (p.hurtCD > 0 || p.dodgeT > 0) return;
+  const px = WX(p.x);
+  const cars = traffic2A.cars;
+  for (let i = 0; i < cars.length; i++) {
+    const c = cars[i];
+    if (c.flyT > 0) continue; // 正被打飞的车不再撞人
+    if (Math.abs(px - c.x) <= c.wid * 0.5 + 0.27 && Math.abs(p.z - c.z) <= c.len * 0.5 + 0.27) {
+      hitByCar(c);
+      break;
+    }
+  }
 }
 
 function resetEnemyTransforms(e) {
@@ -1055,12 +2032,27 @@ function resetEnemyTransforms(e) {
 }
 function neutralMood(e, angry) {
   if (e.kind !== "neutral" || !e.subEl) return;
-  if (e.id === 1) {
+  if (e.model === "doubao") {
     e.subEl.textContent = angry ? "被惹毛了! 反击!" : "流口水…";
     e.subEl.style.color = angry ? "#e85555" : "#b07a35";
-  } else {
+  } else if (e.model === "glm") {
     e.subEl.textContent = angry ? "被吵醒了! 反击!" : "zzz 睡觉中";
     e.subEl.style.color = angry ? "#e85555" : "#6b78b8";
+  } else if (e.model === "kimi") {
+    e.subEl.textContent = angry ? "举牌呢! 别烦我!" : "路边举牌中…";
+    e.subEl.style.color = angry ? "#e85555" : "#5a7cff";
+  } else if (e.model === "hunyuan") {
+    e.subEl.textContent = angry ? "别抢我的球! 反击!" : "颠球中…";
+    e.subEl.style.color = angry ? "#e85555" : "#c0392b";
+  } else if (e.seller) {
+    e.subEl.textContent = angry ? "别砸我摊子! 反击!" : "卖奶茶中…";
+    e.subEl.style.color = angry ? "#e85555" : "#c0568a";
+  } else if (e.model === "qwen") {
+    e.subEl.textContent = angry ? "等车呢! 别烦我!" : "等车中…";
+    e.subEl.style.color = angry ? "#e85555" : "#8a6af2";
+  } else if (e.model === "llama") {
+    e.subEl.textContent = angry ? "别抢我的草! 反击!" : "低头吃草中…";
+    e.subEl.style.color = angry ? "#e85555" : "#6a8fbe";
   }
 }
 function neutralAmbient(e, dt) {
@@ -1069,13 +2061,18 @@ function neutralAmbient(e, dt) {
   if (e.moodT > 0) return;
   e.moodT = 0.85 + Math.random() * 0.65;
   if (e.angerT > 0) return;
-  if (e.id === 1) {
+  if (e.model === "doubao") {
     // 豆包流口水：嘴边冒小水泡
     const mx = WX(e.x) + (e.face > 0 ? 0.18 : -0.18);
     world.fx.spawnBubble(mx, GROUND_Y + 0.88, e.z + 0.15, 0.032);
     if (Math.random() < 0.5) world.fx.spawnBubble(mx, GROUND_Y + 0.78, e.z + 0.16, 0.024);
-  } else if (e.id === 2) {
+  } else if (e.model === "glm") {
     comicAt("z z Z", e.x, GROUND - 360, "#9aa8ff", 22, e.z);
+  } else if (e.model === "llama") {
+    // Llama 在草地吃草：嘴边偶尔冒小泡泡 + 「嚼嚼…」
+    const mx = WX(e.x) + (e.face > 0 ? 0.26 : -0.26);
+    world.fx.spawnBubble(mx, GROUND_Y + 0.46, e.z + 0.16, 0.022);
+    if (Math.random() < 0.42) comicAt(["嚼嚼…", "咩～", "草真香…"][(Math.random() * 3) | 0], e.x, GROUND - 296, "#7da7d8", 22, e.z);
   }
 }
 function startEnemyAttack(e, wind, recover, type) {
@@ -1104,29 +2101,86 @@ function enemyStrike(e, dmg, rangePx, zTolM) {
   }
 }
 
+// ---------- 3A：MiniMax（友军）受击 / Haiku 斩击 ----------
+function damageAlly(e, dir, amount, source) {
+  if (e.state !== "walk" || e.hp <= 0) return false;
+  const style = e.style, perf = e.perf;
+  const w = 1 / style.weight;
+  e.hp = Math.max(0, e.hp - amount);
+  e.hitT = 0.55; e.stun = 0.95;
+  e.atkWind = 0; e.atkRecover = 0; e.atkHit = false; e.atkCD = Math.max(e.atkCD || 0, 0.6);
+  e.kvx = dir * 345 * w;
+  e.kvz = (e.z >= (source ? source.z : p.z) ? 1 : -1) * 0.6 * w;
+  e.vj = (amount >= 2 ? 330 : 255) * (0.85 + 0.15 * w);
+  e.jump = Math.max(e.jump, 2);
+  e.spinV = (amount >= 2 ? 720 : 520) * dir * style.spin;
+  e.flash = 0.95; e.dominoCD = 0.14;
+  perf.sSquash.impulse(4.4 * style.squish);
+  perf.sTilt.impulse(-dir * 5.5);
+  perf.sTailY.impulse(-dir * 5.5);
+  perf.sHair.impulse(-4.8);
+  refreshHp(e);
+  const hy = GROUND - Math.max(0, e.jump) - 190;
+  burstStars(e.x, hy, amount >= 2 ? 9 : 6, e.z);
+  burstBubbles(e.x, hy + 20, 4, e.z);
+  world.fx.spawnRing(WX(e.x), GROUND_Y + 0.82, e.z, 0xffb27a, { scale: amount >= 2 ? 1.25 : 0.95 });
+  world.fx.spawnDebris(WX(e.x), 0.5, e.z + 0.05, "dust", 5);
+  audio.sfx("hit");
+  comicAt(["铛!", "啪!", "好快!"][(Math.random() * 3) | 0], e.x, GROUND - 330, "#ff9a5c", 28, e.z);
+  if (e.hp <= 0) knockOut(e, dir, amount >= 2 ? 2 : 1);
+  return true;
+}
+function strikeMember(e, target, amount, rangePx, zTolM) {
+  const dx = target.x - e.x;
+  let hit = false;
+  if (target.state === "walk" && Math.abs(dx) <= rangePx && Math.abs(target.z - e.z) <= zTolM) {
+    const dir = dx >= 0 ? 1 : -1;
+    hit = damageAlly(target, dir, amount, e);
+  }
+  if (hit) {
+    comicAt("茶道·斩!", e.x + e.face * 95, GROUND - 320, "#ff9a5c", 29, e.z);
+    kickCamera(0.28, 0.12);
+  } else {
+    comicAt("呼!", e.x + e.face * 80, GROUND - 300, "#ffb37c", 24, e.z);
+  }
+  return hit;
+}
+
 // 走进已开放的 1B 入口：切到 1B 过场（Gemini 揍飞轮椅 Ernie → 还想揍豆包/GLM → 开打）
-function enter1B() {
-  if (oneB.entered) return;
-  oneB.entered = true;
+function prepare1B() {
+  cut.active = false; cut.t = 0; cut.hit = false; cut.hidden = true; cut.camX = 8.35;
+  cut.ernieX = 8.58; cut.ernieZ = 0.36; cut.ernieY = 0; cut.vx = 0; cut.vy = 0; cut.spin = 0; cut.ang = 0;
+  ernieSeat.group.visible = false;
+  // Gemini / 豆包 / GLM 就位；镜头从 1A 扫进公园深处时先做待机姿态
+  gem.x = PX_WX(7.75); gem.z = 0.42; gem.face = 1; gem.hp = gem.maxHp; gem.state = "wait";
+  doubao.x = doubao.homeX; doubao.z = doubao.homeZ; doubao.face = -1; doubao.hp = doubao.maxHp; doubao.state = "wait";
+  glm.x = glm.homeX; glm.z = glm.homeZ; glm.face = -1; glm.hp = glm.maxHp; glm.state = "wait";
+  [gem, doubao, glm].forEach(function (e) {
+    resetEnemyTransforms(e);
+    e.ch.root.visible = true; e.tag.style.display = "none";
+    refreshHp(e); neutralMood(e, false);
+  });
+}
+function begin1B() {
   scenePhase = "1B";
-  keys.left = keys.right = keys.up = keys.down = false;
-  attackQueued = jumpQueued = dodgeQueued = skillQueued = false;
-  p.atkT = 0; p.atkHit = false; p.dodgeT = 0; p.skillT = 0; p.jump = 0; p.vj = 0; p.onGround = true; p.moving = false;
-  p.x = PX_WX(5.78); p.z = Z_MID; p.face = 1;
+  stageDynamicsHideExcept("1B");
   P.sSquash.reset(0); P.sTilt.reset(0);
   pelTag.style.display = "none";
   // Gemini / 豆包 / GLM 就位
   gem.x = PX_WX(7.75); gem.z = 0.42; gem.face = 1; gem.hp = gem.maxHp; gem.state = "cut";
   doubao.x = doubao.homeX; doubao.z = doubao.homeZ; doubao.face = -1; doubao.hp = doubao.maxHp; doubao.state = "walk";
   glm.x = glm.homeX; glm.z = glm.homeZ; glm.face = -1; glm.hp = glm.maxHp; glm.state = "walk";
-  hydrogen.x = hydrogen.homeX; hydrogen.z = hydrogen.homeZ; hydrogen.face = -1; hydrogen.hp = hydrogen.maxHp; hydrogen.state = "walk";
-  hydrogen.floatY = hydrogen.hoverBase;
-  enemies.forEach(function (e) {
+  [gem, doubao, glm].forEach(function (e) {
     resetEnemyTransforms(e);
     e.ch.root.visible = true; e.tag.style.display = "none";
-    refreshHp(e);
-    if (e.kind === "neutral") neutralMood(e, false);
+    refreshHp(e); if (e.kind === "neutral") neutralMood(e, false);
   });
+  // 其余单位保持隐藏
+  enemies.forEach(function (e) {
+    if (e === gem || e === doubao || e === glm) return;
+    e.state = "wait"; e.ch.root.visible = false; e.tag.style.display = "none";
+  });
+  hydrogenBalloon.group.visible = false; hunyuanBall.visible = false;
   // Ernie + 轮椅过场
   cut.active = true; cut.t = 0; cut.hit = false; cut.camX = 8.35;
   cut.ernieX = 8.58; cut.ernieZ = 0.36; cut.ernieY = 0; cut.vx = 0; cut.vy = 0; cut.spin = 0; cut.ang = 0; cut.hidden = false;
@@ -1139,13 +2193,33 @@ function enter1B() {
   updateBossHud(); // 过场期间隐藏 Boss 血条
   updateCombatHud();
   showToast("公园深处，Gemini 正在欺负人……", 1.4);
+  audio.sfx("spawn");
+}
+// 瞬移版（QA / 调试用；正式流程走 startStagePan 无缝推进）
+function enter1B() {
+  if (oneB.entered) return;
+  oneB.entered = true;
+  scenePhase = "1B";
+  keys.left = keys.right = keys.up = keys.down = false;
+  attackQueued = jumpQueued = dodgeQueued = skillQueued = false;
+  p.atkT = 0; p.atkHit = false; p.dodgeT = 0; p.skillT = 0; p.jump = 0; p.vj = 0; p.onGround = true; p.moving = false;
+  p.x = PX_WX(STAGE_ENTER["1B"].x); p.z = STAGE_ENTER["1B"].z; p.face = 1;
+  feel.camX = STAGE_CAM["1B"].x; feel.camDist = STAGE_CAM["1B"].dist; feel.camZ = 0;
+  P.sSquash.reset(0); P.sTilt.reset(0);
+  stageDynamicsHideExcept("1B");
+  prepare1B();
+  begin1B();
+  updateCamera(0.016);
 }
 
 function finish1BCutscene() {
   cut.active = false;
   ernieSeat.group.visible = false; cut.hidden = true;
   gem.state = "walk"; gem.face = -1; gem.atkCD = 1.6; gem.walkPhase = 0;
-  enemies.forEach(function (e) { e.tag.style.display = ""; e.ch.root.visible = true; });
+  enemies.forEach(function (e) {
+    if (e.state === "walk" || e.state === "cut") { e.tag.style.display = ""; e.ch.root.visible = true; }
+    else { e.tag.style.display = "none"; e.ch.root.visible = false; }
+  });
   updateBossHud();
   showToast("Gemini 揍飞了 Ernie，还想去揍豆包和 GLM！击倒 Gemini 阻止他 →", 4.4);
   audio.sfx("stun");
@@ -1210,8 +2284,6 @@ function update1BCutscene(dt) {
   doubao.state = "walk"; glm.state = "walk";
   enemyPose(doubao, dt);
   enemyPose(glm, dt);
-  updateFloatUnit(hydrogen, dt);
-  enemyPose(hydrogen, dt);
   ernieCutPose();
   neutralAmbient(doubao, dt);
   neutralAmbient(glm, dt);
@@ -1303,7 +2375,8 @@ function updateFloatUnit(e, dt) {
     e.kvx *= Math.max(0, 1 - 3.4 * dt);
     e.z = clamp(e.z + e.kvz * dt, Z_MIN, Z_MAX);
     e.kvz *= Math.max(0, 1 - 3.4 * dt);
-    e.x = clamp(e.x, CAST_X_MIN, CAST_X_MAX);
+    const xb = enemyCastBounds(e);
+    e.x = clamp(e.x, xb[0], xb[1]);
   } else {
     const tx = e.homeX + Math.sin(st.t * 0.85 + 1.2) * 0.16 * PX_PER_M;
     const tz = e.homeZ + Math.sin(st.t * 0.62) * 0.06;
@@ -1328,6 +2401,12 @@ function updateEnemies(dt, realDt) {
       if (e.angerT <= 0 && e.kind === "neutral" && e.state === "walk") neutralMood(e, false);
     }
 
+    if (e === astra && e.state === "walk") {
+      // 3B 专属 AI / 技能在 updateThreeB 中处理，这里只走基础硬直计时
+      if (e.hitT > 0) e.hitT = Math.max(0, e.hitT - dt);
+      if (e.stun > 0) e.stun = Math.max(0, e.stun - dt);
+      return;
+    }
     if (e.state === "walk") {
       if (e.hitT > 0) e.hitT = Math.max(0, e.hitT - dt);
       if (e.stun > 0) e.stun = Math.max(0, e.stun - dt);
@@ -1349,7 +2428,91 @@ function updateEnemies(dt, realDt) {
         tryDomino(e);
       } else if (e.stun <= 0) {
         if (e.kind === "boss") {
-          // Gemini：追到近身 → 蓄力直拳（不靠碰撞伤害）
+          if (e === haiku) {
+            // Haiku：平时和 MiniMax 对打；被玩家打中后的 4.2 秒内优先盯玩家
+            if (e.skillCD > 0) e.skillCD = Math.max(0, e.skillCD - dt);
+            let tx, tz, targetIsPlayer = true;
+            if (threeA.aggroT > 0 || threeA.allyYield || minimax.state !== "walk" || minimax.hp <= 0) {
+              tx = p.x; tz = p.z; targetIsPlayer = true;
+            } else {
+              tx = minimax.x; tz = minimax.z; targetIsPlayer = false;
+            }
+            const dx = tx - e.x, dz = tz - e.z;
+            if (e.atkRecover > 0) {
+              e.atkRecover = Math.max(0, e.atkRecover - dt);
+              e.walkPhase = 0;
+            } else if (e.atkWind > 0) {
+              e.atkWind = Math.max(0, e.atkWind - dt);
+              e.walkPhase = 0;
+              if (e.atkWind <= 0 && !e.atkHit) {
+                e.atkHit = true;
+                const iai = e.atkType === "iaido"; // 忍者杀手风技能「茶道·居合斩」：更快更远的强化斩
+                e.atkRecover = e.atkRecoverMax || (iai ? 0.48 : 0.38);
+                const reach = iai ? 312 : 250, zReach = iai ? 0.66 : 0.58;
+                if (e.atkTarget === "ally") {
+                  const wasAlive = minimax.state === "walk" && minimax.hp > 0;
+                  strikeMember(e, minimax, 2, reach, zReach);
+                  if (wasAlive && minimax.state === "ko") {
+                    comicAt("吟诵俳句吧！", e.x, GROUND - 435, "#ff4fa3", 34, e.z);
+                    audio.sfx("pop");
+                  }
+                } else {
+                  enemyStrike(e, iai ? 12 : 9, reach, zReach);
+                }
+                world.fx.spawnRing(WX(e.x) + e.face * 0.42, GROUND_Y + 0.74, e.z, iai ? 0xffe6b8 : 0xff9a5c, { scale: iai ? 1.55 : 1.25, life: iai ? 0.36 : 0.28 });
+                if (iai) {
+                  for (let i = 1; i <= 2; i++) {
+                    world.fx.spawnRing(WX(e.x) + e.face * (0.42 + i * 0.34), GROUND_Y + 0.74, e.z, [0xffe6b8, 0xffc48a][i - 1], { scale: 1.25 + i * 0.3, life: 0.26 + i * 0.07 });
+                  }
+                  kickCamera(0.34, 0.22);
+                }
+                audio.sfx("slap");
+              }
+            } else {
+              e.face = dx >= 0 ? 1 : -1;
+              if (e.atkCD <= 0 && e.skillCD <= 0 && Math.abs(dx) <= 300 && Math.abs(dz) <= 0.58) {
+                e.atkTarget = targetIsPlayer ? "player" : "ally";
+                startEnemyAttack(e, 0.54, 0.48, "iaido");
+                e.skillCD = 4.6;
+                world.fx.spawnRing(WX(e.x), GROUND_Y + 0.1, e.z, 0xffd0a0, { scale: 1.45, life: 0.38 });
+                world.fx.spawnRing(WX(e.x) + e.face * 0.4, GROUND_Y + 0.72, e.z, 0xffe6b8, { scale: 0.9, life: 0.24 });
+                comicAt("咿呀—！茶道·居合斩！", e.x, GROUND - 375, "#ff9a5c", 30, e.z);
+                audio.sfx("spawn"); audio.sfx("stun");
+              } else if (e.atkCD <= 0 && Math.abs(dx) <= 238 && Math.abs(dz) <= 0.58) {
+                e.atkTarget = targetIsPlayer ? "player" : "ally";
+                startEnemyAttack(e, 0.4, 0.38, "slash");
+                world.fx.spawnRing(WX(e.x), GROUND_Y + 0.1, e.z, 0xff9a5c, { scale: 1.05, life: 0.3 });
+                comicAt("咿呀—！", e.x, GROUND - 360, "#ff9a5c", 30, e.z);
+                audio.sfx("stun");
+              } else {
+                const sp = e.cfg.speed;
+                if (Math.abs(dx) > 175) { e.x += e.face * sp * dt; e.walkPhase += dt * 8.8 * style.energy; }
+                else e.walkPhase = 0;
+                if (Math.abs(dz) > 0.05) e.z = clamp(e.z + clamp(dz * 4, -1, 1) * (sp * 0.82 * U) * dt, Z_MIN, Z_MAX);
+              }
+            }
+          } else {
+          // Grok 的技能：读条召唤 Optimus（1.3s，期间不攻击；被打中会打断并进入冷却）
+          if (e === grok && !twoB.optimusSummoned) {
+            if (e.summonCast > 0) {
+              e.summonCast -= dt; e.walkPhase = 0; e.atkWind = 0; e.atkRecover = 0;
+              if (e.summonCast <= 0) finishOptimusSummon(e);
+              return;
+            }
+            if (e.summonCD > 0) e.summonCD = Math.max(0, e.summonCD - dt);
+            else if (e.atkWind <= 0 && e.atkRecover <= 0) {
+              e.summonCast = 1.3; e.summonMax = 1.3; e.summonCD = 2.4; e.walkPhase = 0;
+              e.face = p.x >= e.x ? 1 : -1;
+              twoB.summonX = clamp(WX(e.x) + e.face * 1.35, STAGE_CAM["2B"].x - 2.15, STAGE_CAM["2B"].x + 2.15);
+              twoB.summonZ = clamp(e.z + 0.45, Z_MIN, Z_MAX);
+              twoB.summonPulseT = 0;
+              comicAt("技能·召唤 Optimus!", e.x, GROUND - 350, "#ffd84d", 32, e.z);
+              world.fx.spawnRing(WX(e.x), GROUND_Y + 0.1, e.z, 0xff7ac8, { scale: 1.15, life: 0.35 });
+              audio.sfx("stun");
+              return;
+            }
+          }
+          // Gemini / Grok：追到近身 → 蓄力直拳（不靠碰撞伤害）
           const dx = p.x - e.x, dz = p.z - e.z;
           if (e.atkRecover > 0) {
             e.atkRecover = Math.max(0, e.atkRecover - dt);
@@ -1374,6 +2537,86 @@ function updateEnemies(dt, realDt) {
               if (Math.abs(dx) > 168) { e.x += e.face * sp * dt; e.walkPhase += dt * 8.2 * style.energy; }
               else e.walkPhase = 0;
               if (Math.abs(dz) > 0.05) e.z = clamp(e.z + clamp(dz * 4, -1, 1) * (sp * 0.8 * U) * dt, Z_MIN, Z_MAX);
+            }
+          }
+          }
+        } else if (e.kind === "ally") {
+          // MiniMax（友军）：和 Haiku 对打；玩家可以直接穿过她去打 Haiku
+          if (!threeA.allyYield && haiku.state === "walk" && haiku.hp <= 3) {
+            threeA.allyYield = true; threeA.aggroT = 0;
+            comicAt("接下来交给你了，大肥鱼!", e.x, GROUND - 370, "#ee6780", 30, e.z);
+            audio.sfx("pop");
+          }
+          if (threeA.allyYield || haiku.state !== "walk") {
+            // 收手退到一旁观战，把 Haiku 让给玩家
+            const hx = e.homeX;
+            e.walkPhase = 0;
+            if (Math.abs(hx - e.x) > 14) {
+              e.face = hx >= e.x ? 1 : -1;
+              e.x += e.face * 74 * dt;
+              e.walkPhase = 6.5;
+            } else { e.x = hx; e.face = 1; }
+            return;
+          }
+          const dx = haiku.x - e.x, dz = haiku.z - e.z;
+          if (e.atkRecover > 0) {
+            e.atkRecover = Math.max(0, e.atkRecover - dt);
+            e.walkPhase = 0;
+          } else if (e.atkWind > 0) {
+            e.atkWind = Math.max(0, e.atkWind - dt);
+            e.walkPhase = 0;
+            if (e.atkWind <= 0 && !e.atkHit) {
+              e.atkHit = true;
+              e.atkRecover = e.atkRecoverMax || 0.3;
+              if (haiku.state === "walk" && Math.abs(haiku.x - e.x) <= 232 && Math.abs(haiku.z - e.z) <= 0.58) {
+                const dir = haiku.x >= e.x ? 1 : -1;
+                damageEnemy(haiku, dir, 1, { fromAlly: true });
+              }
+              world.fx.spawnRing(WX(e.x) + e.face * 0.4, GROUND_Y + 0.72, e.z, 0xff8fb0, { scale: 0.92, life: 0.24 });
+              audio.sfx("slap");
+            }
+          } else {
+            e.face = dx >= 0 ? 1 : -1;
+            if (e.atkCD <= 0 && Math.abs(dx) <= 236 && Math.abs(dz) <= 0.58) {
+              startEnemyAttack(e, 0.32, 0.3, "mic");
+              e.atkCD = 1.35 + Math.random() * 0.25;
+              world.fx.spawnRing(WX(e.x), GROUND_Y + 0.1, e.z, 0xff8fb0, { scale: 0.88, life: 0.28 });
+              comicAt(["吃我一麦!", "别挡镜头!"][(Math.random() * 2) | 0], e.x, GROUND - 340, "#f58fa3", 26, e.z);
+              audio.sfx("stun");
+            } else {
+              const sp = e.cfg.speed;
+              if (Math.abs(dx) > 178) { e.x += e.face * sp * dt; e.walkPhase += dt * 8.6 * style.energy; }
+              else e.walkPhase = 0;
+              if (Math.abs(dz) > 0.05) e.z = clamp(e.z + clamp(dz * 4, -1, 1) * (sp * 0.8 * U) * dt, Z_MIN, Z_MAX);
+            }
+          }
+        } else if (e.kind === "robot") {
+          // Optimus：机械步追人 → 重拳，数值略低于 Boss
+          const dx = p.x - e.x, dz = p.z - e.z;
+          if (e.atkRecover > 0) {
+            e.atkRecover = Math.max(0, e.atkRecover - dt);
+            e.walkPhase = 0;
+          } else if (e.atkWind > 0) {
+            e.atkWind = Math.max(0, e.atkWind - dt);
+            e.walkPhase = 0;
+            if (e.atkWind <= 0 && !e.atkHit) {
+              e.atkHit = true;
+              e.atkRecover = e.atkRecoverMax || 0.32;
+              enemyStrike(e, 6, 172, 0.46);
+              audio.sfx("hit");
+            }
+          } else {
+            e.face = dx >= 0 ? 1 : -1;
+            if (e.atkCD <= 0 && Math.abs(dx) <= 178 && Math.abs(dz) <= 0.44) {
+              startEnemyAttack(e, 0.32, 0.32, "punch");
+              world.fx.spawnRing(WX(e.x), GROUND_Y + 0.1, e.z, 0x5fd8f5, { scale: 0.9, life: 0.28 });
+              comicAt("哐当!", e.x, GROUND - 350, "#35c8f0", 26, e.z);
+              audio.sfx("stun");
+            } else {
+              const sp = e.cfg.speed;
+              if (Math.abs(dx) > 138) { e.x += e.face * sp * dt; e.walkPhase += dt * 7.2 * style.energy; }
+              else e.walkPhase = 0;
+              if (Math.abs(dz) > 0.05) e.z = clamp(e.z + clamp(dz * 4, -1, 1) * (sp * 0.7 * U) * dt, Z_MIN, Z_MAX);
             }
           }
         } else if (e.angerT > 0) {
@@ -1411,7 +2654,7 @@ function updateEnemies(dt, realDt) {
             e.z = clamp(e.z + clamp(dz * 4, -1, 1) * (sp * 0.8 * U) * dt, Z_MIN, Z_MAX);
             e.walkPhase += dt * 8.2 * style.energy;
           } else {
-            e.x = e.homeX; e.z = e.homeZ; e.face = -1; e.walkPhase = 0;
+            e.x = e.homeX; e.z = e.homeZ; e.face = e.model === "qwen" ? 1 : -1; e.walkPhase = 0;
             e.atkWind = 0; e.atkRecover = 0; e.atkHit = false;
           }
         }
@@ -1429,8 +2672,9 @@ function updateEnemies(dt, realDt) {
       e.vj -= 1500 * dt; e.jump += e.vj * dt;
       e.spin = (e.spin || 0) + (e.spinV || 600) * dt;
       // 撞到左右边缘会弹回来
-      if (e.x < CAST_X_MIN) { e.x = CAST_X_MIN; if (e.kvx < -60) { e.kvx = -e.kvx * 0.55; kickCamera(0.2, 0); burstStars(e.x, GROUND - 200, 4, e.z); } }
-      if (e.x > CAST_X_MAX) { e.x = CAST_X_MAX; if (e.kvx > 60) { e.kvx = -e.kvx * 0.55; kickCamera(0.2, 0); burstStars(e.x, GROUND - 200, 4, e.z); } }
+      const xb = enemyCastBounds(e);
+      if (e.x < xb[0]) { e.x = xb[0]; if (e.kvx < -60) { e.kvx = -e.kvx * 0.55; kickCamera(0.2, 0); burstStars(e.x, GROUND - 200, 4, e.z); } }
+      if (e.x > xb[1]) { e.x = xb[1]; if (e.kvx > 60) { e.kvx = -e.kvx * 0.55; kickCamera(0.2, 0); burstStars(e.x, GROUND - 200, 4, e.z); } }
       // 落地：砸出烟尘并弹一下
       if (e.jump <= 0 && e.vj < 0) {
         e.jump = 0;
@@ -1446,7 +2690,8 @@ function updateEnemies(dt, realDt) {
       tryDomino(e);
       if (e.koT <= 0) {
         e.state = "dead";
-        e.respawn = e.kind === "boss" ? Infinity : 4.5;
+        // 所有单位被击倒后都不再复活（保留字段以兼容 dead 分支）
+        e.respawn = Infinity;
         e.ch.root.visible = false; e.tag.style.display = "none";
         if (e.kind === "float") hydrogenBalloon.group.visible = false;
         perf.ghosts.clear(); perf.flash.hide();
@@ -1469,7 +2714,7 @@ function updateEnemies(dt, realDt) {
         burstBubbles(e.x, GROUND - 110, 7, e.z);
         burstStars(e.x, GROUND - 170, 5, e.z);
         dustAt(e.x, 5, e.z);
-        comicAt(e.kind === "float" ? "气球又把我拖回来啦…" : e.id === 1 ? "豆包又回来了…" : "GLM 又睡着了…", e.x, GROUND - 360, "#7fd3ff", 26, e.z);
+        comicAt(e.kind === "float" ? "气球又把我拖回来啦…" : e.seller ? "奶茶摊重新开张啦…" : "又回来啦…", e.x, GROUND - 360, "#7fd3ff", 26, e.z);
       }
     }
   });
@@ -1501,7 +2746,7 @@ function playerPose(dt) {
   let hairT = 0, face = "open", ghost = false;
 
   if (p.moving && p.onGround && p.atkT <= 0 && p.dodgeT <= 0 && p.skillT <= 0) {
-    const ph = t * 11.5 * style.energy;
+    const ph = t * 11.5 * style.energy + (p.panPhase || 0);
     const sw = Math.sin(ph);
     rigY += -Math.abs(sw) * 0.036;
     tiltTarget = sw * 0.06;
@@ -1515,6 +2760,7 @@ function playerPose(dt) {
     shinB = 0.3 + Math.max(0, -sw) * 0.62;
     tailWag = Math.sin(ph - 0.6) * 0.34;
     hairT = -0.12 + Math.abs(sw) * 0.1;
+    if (stageTrans.active) { torsoX = 0.17; hairT = 0.22; ghost = true; } // 无缝转场：加速小跑 + 残影
   } else if (p.onGround && p.atkT <= 0 && p.dodgeT <= 0 && p.skillT <= 0) {
     // 待机表演：重心左右晃、东张西望、偶尔得意嘿嘿笑两下
     tiltTarget = Math.sin(t * 1.25) * 0.016;
@@ -1716,7 +2962,25 @@ function enemyPose(e, dt) {
   let hairT = 0, face = "open", ghost = false;
 
   if (e.state === "walk") {
-    if (e.kind === "float") {
+    if (e === astra) {
+      // 惊破天 Astra：巨大悬浮施法者，施法时双臂高举 / QTE 时张臂引群星
+      const casting = Math.max(threeB.castPose, threeB.qte.active ? 1 : 0);
+      const hitK = e.hitT > 0 ? e.hitT / 0.55 : 0;
+      const qte = threeB.qte.active && threeB.qte.resultT <= 0;
+      yaw = -0.2 + Math.sin(t * 0.8) * 0.08;
+      rigY = 0.08 + Math.sin(t * 2.1) * 0.035 + casting * 0.06;
+      tiltTarget = Math.sin(t * 1.3) * 0.035 - hitK * 0.16;
+      torsoY = Math.sin(t * 1.05) * 0.08; torsoX = -0.04 - casting * 0.16 + hitK * 0.24;
+      headX = -0.02 + casting * 0.05 - hitK * 0.18; headY = Math.sin(t * 0.75) * 0.16;
+      armA = -0.28 - casting * (qte ? 2.25 : 1.8) + Math.sin(t * 2.2) * 0.07; armAz = 0.24 + casting * 0.4; foreA = -0.35 - casting * 0.22;
+      armB = -0.24 - casting * (qte ? 2.15 : 1.25) - Math.sin(t * 2.0) * 0.06; armBz = -(0.24 + casting * 0.4); foreB = -0.35 - casting * 0.2;
+      legA = 0.06 + Math.sin(t * 1.4) * 0.03; legB = -0.06 - Math.sin(t * 1.4) * 0.03; shinA = 0.12; shinB = 0.12;
+      tailWag = Math.sin(t * 1.6) * 0.3; tailLift = 0.14 + Math.sin(t * 1.4) * 0.05;
+      hairT = Math.sin(t * 1.5) * 0.12 + casting * 0.2;
+      face = hitK > 0 ? "tight" : (casting > 0.35 || qte ? "fierce" : "open");
+      ghost = casting > 0.55;
+      if (e.stun > 0) { tiltTarget += Math.sin(t * 24) * 0.08; rigY -= 0.03; face = "tight"; }
+    } else if (e.kind === "float") {
       // Hydrogen：被气球吊着飘，手脚垂着轻轻晃，长发挥动（面朝镜头偏左展示正面）
       const hitK = e.hitT > 0 ? e.hitT / 0.55 : 0;
       yaw = -0.34 + Math.sin(t * 0.65) * 0.16 + Math.sin(t * 17) * 0.18 * hitK;
@@ -1751,6 +3015,52 @@ function enemyPose(e, dt) {
       torsoX = -0.22 * k;
       tailWag = -0.5 * k; tailLift = 0.42 * k;
       hairT = 0.38 * k;
+    } else if (e === haiku && e.atkWind > 0) {
+      // Haiku 举刀蓄力（右手 armA 持刀）；茶道·居合斩更低更沉
+      const k = 1 - clamp(e.atkWind / (e.atkMax || 0.4), 0, 1);
+      const e2 = k * k * (3 - 2 * k);
+      const iai = e.atkType === "iaido";
+      face = "tight";
+      torsoY = (iai ? 0.55 : 0.4) * e2; torsoX = (iai ? -0.2 : -0.12) * e2; tiltTarget = (iai ? -0.16 : -0.1) * e2;
+      armA = -0.2 - (iai ? 2.65 : 2.35) * e2; armAz = 0.25 + (iai ? 0.2 : 0.5) * e2; foreA = -0.25 - 0.35 * e2;
+      armB = -0.15 - 0.95 * e2; armBz = 0.25; foreB = -0.5;
+      legA = (iai ? 0.28 : 0.16) * e2; legB = (iai ? -0.24 : -0.14) * e2; shinA = 0.24 * e2; shinB = 0.22 * e2;
+      tailWag = 0.3 * e2; tailLift = 0.2 * e2; hairT = 0.3 * e2; rigY = (iai ? 0.02 : 0.05) * e2;
+      ghost = false;
+    } else if (e === haiku && e.atkRecover > 0) {
+      // Haiku 挥刀斩下（居合斩带更强前倾与残影）
+      const k = clamp(e.atkRecover / (e.atkRecoverMax || 0.38), 0, 1);
+      const e2 = 1 - k;
+      const iai = e.atkType === "iaido";
+      face = "tight"; ghost = true;
+      torsoY = (iai ? 0.55 : 0.4) - (iai ? 1.25 : 1.0) * e2; torsoX = (iai ? -0.2 : -0.12) + (iai ? 0.42 : 0.3) * e2; tiltTarget = (iai ? -0.16 : -0.1) + (iai ? 0.28 : 0.2) * e2;
+      armA = -2.55 + (iai ? 3.35 : 3.05) * e2; armAz = 0.75 - 0.35 * e2; foreA = -0.6 + 0.45 * e2;
+      armB = -1.1 + 1.0 * e2; armBz = 0.25; foreB = -0.5 + 0.2 * e2;
+      legA = (iai ? 0.28 : 0.16) - (iai ? 0.68 : 0.5) * e2; legB = (iai ? -0.24 : -0.14) + (iai ? 0.52 : 0.36) * e2; shinA = 0.24; shinB = 0.22;
+      tailWag = 0.3 - 0.7 * e2; tailLift = 0.2 + 0.1 * e2; hairT = 0.3 - 0.6 * e2;
+      rigY = (iai ? 0.02 : 0.05) - 0.03 * e2;
+    } else if (e === minimax && e.atkWind > 0) {
+      // MiniMax 举麦克风蓄力
+      const k = 1 - clamp(e.atkWind / (e.atkMax || 0.32), 0, 1);
+      const e2 = k * k * (3 - 2 * k);
+      face = "tight";
+      torsoY = 0.36 * e2; torsoX = -0.14 * e2; tiltTarget = -0.08 * e2;
+      armA = -0.2 - 2.15 * e2; armAz = 0.2 + 0.3 * e2; foreA = -0.3 - 0.3 * e2;
+      armB = -0.1 - 0.8 * e2; armBz = 0.22; foreB = -0.45;
+      legA = 0.14 * e2; legB = -0.12 * e2; shinA = 0.2 * e2; shinB = 0.18 * e2;
+      tailWag = 0.25 * e2; tailLift = 0.18 * e2; hairT = 0.22 * e2; rigY = 0.04 * e2;
+      ghost = false;
+    } else if (e === minimax && e.atkRecover > 0) {
+      // MiniMax 麦克风砸下
+      const k = clamp(e.atkRecover / (e.atkRecoverMax || 0.3), 0, 1);
+      const e2 = 1 - k;
+      face = "tight"; ghost = true;
+      torsoY = 0.36 - 0.95 * e2; torsoX = -0.14 + 0.28 * e2; tiltTarget = -0.08 + 0.16 * e2;
+      armA = -2.35 + 2.95 * e2; armAz = 0.5 - 0.32 * e2; foreA = -0.6 + 0.42 * e2;
+      armB = -0.9 + 0.85 * e2; armBz = 0.22; foreB = -0.45 + 0.15 * e2;
+      legA = 0.14 - 0.42 * e2; legB = -0.12 + 0.3 * e2; shinA = 0.2; shinB = 0.18;
+      tailWag = 0.25 - 0.5 * e2; tailLift = 0.18 + 0.08 * e2; hairT = 0.22 - 0.42 * e2;
+      rigY = 0.04 - 0.02 * e2;
     } else if (e.atkRecover > 0) {
       // 出招后的收势（拳/巴掌打出去）
       const k = clamp(e.atkRecover / (e.atkRecoverMax || 0.3), 0, 1);
@@ -1771,6 +3081,18 @@ function enemyPose(e, dt) {
       armA = 0.05 - 0.35 * e2; foreA = -0.3 - 0.2 * e2;
       legA = 0.12 * e2; legB = -0.16 * e2; shinA = 0.2 * e2; shinB = 0.24 * e2;
       hairT = 0.2 * e2; tailWag = 0.3 * e2; tailLift = 0.2 * e2;
+    } else if (e === grok && e.summonCast > 0) {
+      // Grok 施放召唤技能：双手高举吟唱，脚下法阵涌动
+      const k = 1 - e.summonCast / (e.summonMax || 1.3);
+      yaw = yawFor(e.face);
+      rigY = Math.sin(t * 10) * 0.025 + Math.sin(Math.PI * k) * 0.08;
+      tiltTarget = Math.sin(t * 12) * 0.03;
+      torsoX = -0.12; torsoY = Math.sin(t * 6) * 0.08;
+      armA = -2.5 + Math.sin(t * 11) * 0.14; armB = -2.5 - Math.sin(t * 11) * 0.14;
+      armAz = -0.52; armBz = 0.52; foreA = -0.25; foreB = -0.25;
+      headX = -0.12; headY = Math.sin(t * 5) * 0.06;
+      tailWag = Math.sin(t * 8) * 0.35; tailLift = 0.25; hairT = 0.22;
+      face = "fierce"; ghost = false;
     } else if (e.walkPhase) {
       const sw = Math.sin(e.walkPhase);
       rigY = -Math.abs(sw) * 0.034;
@@ -1782,6 +3104,67 @@ function enemyPose(e, dt) {
       shinA = 0.3 + Math.max(0, sw) * 0.55; shinB = 0.3 + Math.max(0, -sw) * 0.55;
       tailWag += Math.sin(e.walkPhase - 0.6) * 0.12;
       hairT = -0.1 + Math.abs(sw) * 0.08;
+    } else if (e.kind === "neutral" && e.angerT <= 0 && e.model === "llama") {
+      // Llama 在草地低头吃草：前倾 + 点头咀嚼 + 偶尔抬头咩一声
+      const lookUp = Math.sin(t * 0.52 + 2.1) > 0.9;
+      const chew = Math.sin(t * 6.4 + e.id) * 0.06;
+      yaw = -0.28 + Math.sin(t * 0.45 + e.id) * 0.07; // 面向镜头偏左，能看到低头吃草的小脸
+      rigY = -0.025 + (lookUp ? 0.03 : 0);
+      torsoX = lookUp ? 0.08 : 0.22;
+      torsoY = Math.sin(t * 1.05) * 0.06 + (lookUp ? Math.sin(t * 1.7) * 0.16 : 0);
+      tiltTarget = Math.sin(t * 0.9) * 0.02;
+      headX = lookUp ? 0.02 : 0.3 + chew;
+      headY = Math.sin(t * 0.62) * 0.14 + (lookUp ? 0.22 : 0);
+      armA = lookUp ? 0.22 : 0.4 + Math.sin(t * 2.1) * 0.05;
+      armB = lookUp ? 0.16 : 0.34 - Math.sin(t * 2.1) * 0.05;
+      armAz = -0.22; armBz = 0.22;
+      foreA = -0.55 + Math.sin(t * 3.2) * 0.08; foreB = -0.46;
+      legA = 0.1; legB = -0.08; shinA = 0.16; shinB = 0.12;
+      tailWag = Math.sin(t * 2.1) * 0.34; tailLift = 0.18 + Math.sin(t * 1.4) * 0.06;
+      hairT = 0.14 + Math.sin(t * 1.8) * 0.05;
+      face = lookUp ? "open" : (Math.sin(t * 3.2) > 0.55 ? "happy" : "open");
+    } else if (e.kind === "neutral" && e.angerT <= 0 && e.model === "hunyuan") {
+      // 混元在马路对面颠绿球：膝盖小颠、双臂托着球
+      const bb = Math.sin(t * 3.4);
+      rigY = Math.abs(bb) * 0.034;
+      tiltTarget = Math.sin(t * 1.4) * 0.024;
+      armA = -1.1 + bb * 0.16; armB = -1.28 + Math.sin(t * 3.4 + 0.6) * 0.16;
+      armAz = -0.3; armBz = 0.36;
+      foreA = -0.5 + bb * 0.2; foreB = -0.55;
+      legA = 0.1 + Math.sin(t * 3.4 + 1.2) * 0.16; legB = -0.06; shinA = 0.2; shinB = 0.12;
+      headX = 0.12 + bb * 0.04; headY = Math.sin(t * 1.1) * 0.12;
+      tailWag = Math.sin(t * 2.5) * 0.2; tailLift = 0.08;
+    } else if (e.kind === "neutral" && e.angerT <= 0 && e.model === "kimi") {
+      // Kimi 双手举牌：小步左右晃、偶尔抬头看车
+      rigY = Math.abs(Math.sin(t * 1.7)) * 0.018;
+      tiltTarget = Math.sin(t * 1.4) * 0.025;
+      armA = -1.9 + Math.sin(t * 1.7) * 0.08; armB = -1.75 + Math.sin(t * 1.7 + 0.7) * 0.08;
+      armAz = -0.38; armBz = 0.38; foreA = -0.55; foreB = -0.55;
+      legA = 0.06; legB = -0.06; shinA = 0.1; shinB = 0.1;
+      headY = Math.sin(t * 0.8) * 0.24; headX = -0.03;
+      tailWag = Math.sin(t * 2.0) * 0.12; tailLift = 0.03;
+    } else if (e.kind === "neutral" && e.angerT <= 0 && e.seller) {
+      // 大号千问在奶茶摊后招呼客人：面向镜头、轻轻招手张望
+      yaw = -0.16 + Math.sin(t * 0.8) * 0.14;
+      rigY = Math.sin(t * 2.2) * 0.012;
+      tiltTarget = Math.sin(t * 1.2) * 0.024;
+      torsoX = 0.05; torsoY = Math.sin(t * 0.7) * 0.1;
+      headX = -0.02 + Math.sin(t * 1.1) * 0.03; headY = Math.sin(t * 0.8 + 0.5) * 0.34;
+      armA = -0.72 + Math.sin(t * 2.2) * 0.07; foreA = -0.95;
+      armB = -0.15 + Math.sin(t * 2.0 + 1.1) * 0.12; foreB = -0.85 + Math.sin(t * 2.0) * 0.1;
+      armAz = -0.3; armBz = 0.42;
+      tailWag = Math.sin(t * 2.0) * 0.18; tailLift = 0.05;
+      face = Math.sin(t * 0.6 + 0.4) > 0.86 ? "happy" : "open";
+    } else if (e.kind === "neutral" && e.angerT <= 0 && e.model === "qwen") {
+      // 缩小版 Qwen 在路边等车：左右张望、偶尔踮脚
+      const tq = t + e.id * 1.37;
+      tiltTarget = Math.sin(t * 1.2 + e.id * 0.9) * 0.028;
+      headY = Math.sin(t * 0.72 + e.id * 1.3) * 0.42;
+      headX = -0.04 + Math.sin(t * 1.1 + e.id) * 0.04;
+      armA = 0.1 + Math.sin(t * 1.8 + e.id) * 0.05; armB = 0.08 - Math.sin(t * 1.8 + e.id) * 0.05;
+      foreA = -0.35; foreB = -0.35;
+      rigY = Math.max(0, Math.sin(tq * 1.5)) * 0.024;
+      tailWag = Math.sin(t * 2.0 + e.id) * 0.2; tailLift = 0.06;
     } else if (e.kind === "neutral" && e.angerT <= 0 && e.id === 2) {
       // GLM 戴眼罩站着打瞌睡
       rigY = Math.sin(t * 1.15) * 0.012;
@@ -1886,6 +3269,22 @@ function enemyPose(e, dt) {
       hydrogenBalloon.group.rotation.y = Math.sin(st.t * 0.8) * 0.16;
     }
   }
+  // 混元的绿球：跟着颠球节奏在身前上下弹
+  if (e.model === "hunyuan") {
+    const onBall = e.state === "walk" && e.ch.root.visible;
+    hunyuanBall.visible = onBall;
+    if (onBall) {
+      const bt = st.t;
+      const bounce = Math.abs(Math.sin(bt * 3.4)) * 0.52;
+      hunyuanBall.position.set(
+        WX(e.x) + e.face * (0.42 + Math.sin(bt * 1.3) * 0.05),
+        pose.py + 0.42 + bounce + Math.max(0, e.jump) * U,
+        e.z + 0.14
+      );
+      hunyuanBall.rotation.y = bt * 2.4;
+      hunyuanBall.rotation.x = bt * 1.3;
+    }
+  }
   // 白闪叠加
   if (e.flash > 0.03) perf.flash.show(pose, Math.min(0.92, e.flash));
   else perf.flash.hide();
@@ -1901,8 +3300,9 @@ function enemyPose(e, dt) {
     return pose;
   }
   const pr = world.project(WX(e.x), e.tagY + (e.floatY || 0) + Math.max(0, e.jump) * U, e.z);
+  pr.y += (e.tagDyPx || 0);
   const vw = window.innerWidth || 738, vh = window.innerHeight || 431;
-  const halfW = 66, minY = e.tagMinY || 140;
+  const halfW = e.tagHalf || 66, minY = e.tagMinY || 140;
   if (pr.x < 20 || pr.x > vw - 20) {
     e.tag.style.display = "none";
   } else {
@@ -1971,6 +3371,21 @@ function pelicanPose(dt) {
   }
 }
 
+// Intro 开场：鹈鹕骑士作为公园一部分提前就位、跟着公园滑入并原地骑车
+window.__beginIntroAmbient = function () {
+  pel.x = PEL_START; pel.z = PEL_Z; pel.face = 1; pel.hp = pel.maxHp; pel.state = "ride";
+  pel.hitT = 0; pel.phase = 0.6;
+  pel.jump = 0; pel.vj = 0; pel.spin = 0; pel.kvx = 0; pel.kvz = 0; pel.spinV = 0; pel.bounces = 0;
+  pel.rigTilt = 0; pel.downT = 0; pel.koT = 0;
+  pelicanModel.group.visible = true;
+  refreshPelicanHp();
+};
+window.__introPelicanTick = function (dt, t) {
+  st.t = t;
+  updatePelican(dt, dt);
+  pelicanPose(dt);
+};
+
 // 开场/标题期间收起战斗角色（主角要坐进车里）
 window.__setFightCastVisible = function (v) {
   playerCh.root.visible = v;
@@ -1982,6 +3397,7 @@ window.__setFightCastVisible = function (v) {
   pelTag.style.display = v ? "" : "none";
   ernieSeat.group.visible = false;
   hydrogenBalloon.group.visible = false;
+  hunyuanBall.visible = false;
   if (bossBar) bossBar.style.display = v ? "" : "none";
 };
 
@@ -1991,8 +3407,10 @@ function resetGame() {
   playerCh.root.visible = true;
   playerCh.root.rotation.set(0, 0, 0);
   scenePhase = "1A";
-  // 从公园门口的路面开局（与 Intro 下车点一致），往右走到马路/公园交界处打鹈鹕骑士
-  p.x = 640 + (-6.04) * 220; p.z = Z_MID; p.jump = 0; p.vj = 0; p.face = 1; p.onGround = true;
+  stageTrans.active = false; stageTrans.from = ""; stageTrans.to = ""; stageTrans.t = 0;
+  stageTrans.camX = STAGE_CAM["1A"].x; stageTrans.camDist = 1; stageTrans.camZ = 0;
+  // 从 Intro 的下车位置直接开局（大肥鱼下车后停在原地，不再二次位移），往右打鹈鹕骑士
+  p.x = PX_WX(INTRO_SPAWN.x); p.z = INTRO_SPAWN.z; p.jump = 0; p.vj = 0; p.face = 1; p.onGround = true; p.panPhase = 0;
   p.atkT = 0; p.atkHit = false; p.step = 0; p.stepTimer = 0; p.moving = false;
   p.hp = p.maxHp; p.energy = 100;
   p.dodgeT = 0; p.dodgeCD = 0; p.dodgeDir = 1;
@@ -2000,8 +3418,35 @@ function resetGame() {
   p.hurtCD = 0; p.hurtT = 0; p.regenDelay = 0;
   if (hpPanel) hpPanel.classList.remove("hurt");
   updateHpHud(); updateCombatHud();
-  feel.camX = -5.54; feel.camZ = 0;
+  feel.camX = STAGE_CAM["1A"].x; feel.camDist = 1; feel.camZ = 0;
   if (world.foreground) world.foreground.visible = true;
+  // 3B 星穹 / 尾声状态复位 + 恢复日间公园天空
+  setStage3ASceneryVisible(true);
+  clearThreeBHostiles();
+  astraAura.visible = false;
+  claudeCh.root.visible = false;
+  astraEvilCh.root.visible = false; astraLightCh.root.visible = false;
+  astra.ch = astraLightCh; astra.perf = astraLightPerf;
+  setAstraTagForm(false);
+  astra.x = astra.homeX; astra.z = astra.homeZ; astra.face = -1; astra.hp = astra.maxHp; astra.state = "wait";
+  astra.floatY = 0; astra.scale = 1.0; astra.radius = 0.46; astra.tagY = GROUND_Y + astraLightCh.height + 0.16; astra.stun = 0; astra.hitT = 0;
+  astraLightCh.root.scale.setScalar(1); astraLightCh.root.position.set(0, 0, 0); astraLightCh.root.rotation.set(0, 0, 0);
+  astra.tag.style.display = "none";
+  threeB.entered = false; threeB.started = false; threeB.fightStarted = false; threeB.cleared = false;
+  threeB.cine = ""; threeB.cineT = 0; threeB.winT = 0; threeB.halfTriggered = false; threeB.pendingQte = false;
+  threeB.activeSkill = null; threeB.skillCD = 1.6; threeB.lastSkill = ""; threeB.castPose = 0; threeB.skillHistory.length = 0;
+  threeB.qte = { active: false, t: 0, hits: 0, need: 16, max: 2.75, spawnT: 0, lastPressT: -1, resultT: 0 };
+  threeB.beh.samples.length = 0; threeB.beh.sampleT = 0;
+  if (world.scene.background !== parkSky) world.scene.background = parkSky;
+  if (world.scene.fog !== parkFog) world.scene.fog = parkFog;
+  world.renderer.toneMappingExposure = parkExposure;
+  document.body.classList.remove("cine-3b");
+  if (ending.active) {
+    ending.active = false; ending.group.visible = false; ending.ui.classList.remove("show");
+    const endCard = ending.ui.querySelector("#endingCard"); if (endCard) endCard.classList.remove("show");
+    const endCap = ending.ui.querySelector("#endingCap"); if (endCap) endCap.classList.remove("show");
+    document.body.classList.remove("ending-on");
+  }
   P.sSquash.reset(0); P.sTilt.reset(0); P.sTailY.reset(0); P.sTailX.reset(0); P.sHair.reset(0);
   P.sTwinL.reset(0); P.sTwinR.reset(0);
   P.ghosts.clear(); P.flash.hide();
@@ -2018,12 +3463,15 @@ function resetGame() {
     if (e.kind === "float") e.floatY = e.hoverBase;
     e.ch.root.visible = false; e.tag.style.display = "none"; e.tag.style.opacity = 1;
     refreshHp(e);
-    if (e.kind === "neutral") neutralMood(e, false);
-  });
-  hydrogenBalloon.group.visible = false;
-  // 场景 1A：鹈鹕骑士重置 + 1B / 2A 入口重新上锁
+    if (e.kind === "neutral")       neutralMood(e, false);
+    });
+  hydrogenBalloon.group.visible = false; hunyuanBall.visible = false;
+  traffic2A.reset();
+  traffic2A.cars.forEach(function (c) { c.group.visible = false; });
+  // 场景 1A：鹈鹕骑士重置 + 1B / 2A 入口重新上锁（Intro 中已在骑车时保留车轮相位，交接不抽帧）
+  const pelPhase = pel.state === "ride" ? pel.phase : 0.6;
   pel.x = PEL_START; pel.z = PEL_Z; pel.face = 1; pel.hp = pel.maxHp; pel.state = "ride";
-  pel.hitT = 0; pel.phase = 0.6;
+  pel.hitT = 0; pel.phase = pelPhase;
   pel.jump = 0; pel.vj = 0; pel.kvx = 0; pel.kvz = 0; pel.spin = 0; pel.spinV = 0; pel.koT = 0; pel.bounces = 0;
   pel.lieDir = 1; pel.downT = 0; pel.rigTilt = 0;
   pelicanModel.group.visible = true;
@@ -2031,10 +3479,16 @@ function resetGame() {
   refreshPelicanHp();
   oneB.unlocked = false; oneB.entered = false; oneB.hintCD = 0;
   twoA.unlocked = false; twoA.entered = false; twoA.hintCD = 0;
-  gate1B.reset(); gate2A.reset();
+  twoB.entered = false; twoB.phase = "idle"; twoB.cleared = false; twoB.hintCD = 0;
+  twoB.optimusSummoned = false; twoB.summonX = null; twoB.summonZ = null; twoB.getupT = 0; twoB.summonPulseT = 0;
+  grok.summonCast = 0; grok.summonCD = 0; grok.fall = null;
+  car2B.active = false; car2B.group.visible = false; car2B.mode = "idle"; car2B.hp = car2B.maxHp; car2B.maxHp = 1;
+  car2B.x = 33.45; car2B.z = 0.5; car2B.dir = -1; car2B.hitT = 0; car2B.timer = 0; car2B.wheelSpin = 0;
+  kimiSign.group.visible = false; roadsterTag.style.display = "none"; refreshRoadsterHp();
+  threeA.entered = false; threeA.cleared = false; threeA.aggroT = 0; threeA.hintCD = 0; threeA.cheered = false; threeA.allyYield = false;
+  haiku.atkTarget = "ally"; minimax.walkPhase = 0; minimax.atkCD = 1.2; haiku.atkCD = 1.35;
+  haiku.skillCD = 3.2; haiku.atkType = "slash";
   updateBossHud();
-  const banner = document.getElementById("sceneBanner");
-  if (banner) banner.hidden = true;
   if (toast) toast.classList.remove("show");
   document.body.classList.remove("toast-on");
   st.combo = 0; st.comboTimer = 0; st.ko = 0; st.hitstop = 0; st.slowmo = 0; st.milestone = 0;
@@ -2045,6 +3499,7 @@ function resetGame() {
   const knob = document.getElementById("joyKnob");
   if (knob) knob.style.transform = "translate(0px,0px)";
   updateBossHud();
+  updateCamera(0.016);
 }
 window.__startFight = resetGame;
 window.__resetGame = resetGame;
@@ -2052,36 +3507,824 @@ window.__resetGame = resetGame;
 window.__warp = function (x, z) {
   p.x = PX_WX(x);
   if (z != null) p.z = clamp(z, Z_MIN, Z_MAX);
-  feel.camX = clamp(x + 0.5, CAM_X_MIN, CAM_X_MAX);
 };
 // QA：跳过 1A 直接进 1B 过场/战斗（调试用）
 window.__qa1B = function () {
   resetGame();
-  oneB.unlocked = true; gate1B.setUnlocked(true);
-  p.x = PX_WX(5.6); p.z = Z_MID;
+  oneB.unlocked = true;
+  p.x = PX_WX(6.25); p.z = Z_MID;
   enter1B();
+};
+// QA：跳过 1A/1B 直接进 2A（调试用）
+window.__qa2A = function () {
+  resetGame();
+  oneB.unlocked = true; oneB.entered = true;
+  twoA.unlocked = true;
+  p.x = PX_WX(14.75); p.z = 0.15;
+  enter2A();
+};
+// QA：跳过前置直接进 2B（调试用）
+window.__qa2B = function () {
+  resetGame();
+  oneB.unlocked = true; oneB.entered = true; twoA.unlocked = true; twoA.entered = true;
+  scenePhase = "2A"; p.x = PX_WX(20.2); p.z = 0.4; p.face = 1;
+  enter2B();
+};
+// QA：跳过前置直接进 3A 茶园对打
+window.__qa3A = function () {
+  resetGame();
+  oneB.unlocked = true; oneB.entered = true; twoA.unlocked = true; twoA.entered = true;
+  twoB.entered = true; twoB.cleared = true;
+  p.x = PX_WX(STAGE_ENTER["3A"].x); p.z = STAGE_ENTER["3A"].z;
+  enter3A();
+};
+// QA：跳过前置直接进 3B 星穹决战（调试用）
+window.__qa3B = function () {
+  resetGame();
+  oneB.unlocked = true; oneB.entered = true; twoA.unlocked = true; twoA.entered = true;
+  twoB.entered = true; twoB.cleared = true;
+  threeA.entered = true; threeA.cleared = true;
+  p.x = PX_WX(STAGE_ENTER["3B"].x); p.z = STAGE_ENTER["3B"].z;
+  enter3B();
+};
+// QA：直接从尾声开始（调试用）
+window.__qaEnding = function () {
+  if (ending.active) return false;
+  ending.start();
+  return ending.active;
+};
+// QA：从当前关触发一次无缝镜头推进（自动补齐该关解锁条件；用于验证转场过程）
+window.__qaPanTo = function (to) {
+  if (stageTrans.active) return false;
+  if (to === "1B" && scenePhase === "1A") { oneB.unlocked = true; oneB.entered = false; }
+  else if (to === "2A" && scenePhase === "1B") { twoA.unlocked = true; twoA.entered = false; cut.active = false; }
+  else if (to === "2B" && scenePhase === "2A") { twoB.entered = false; }
+  else if (to === "3A" && scenePhase === "2B") { twoB.cleared = true; twoB.entered = true; threeA.entered = false; }
+  else if (to === "3B" && scenePhase === "3A") { threeA.cleared = true; threeA.entered = true; threeB.entered = false; }
+  else return false;
+  const xb = currentXBounds();
+  p.x = xb[1] - 36;
+  startStagePan(to);
+  return stageTrans.active;
 };
 window.__qaState = function () {
   return {
-    p: { x: WX(p.x), z: p.z, face: p.face, jump: p.jump, atkT: p.atkT, onGround: p.onGround, ghosts: P.ghosts.activeCount() },
+    p: { x: WX(p.x), z: p.z, face: p.face, jump: p.jump, atkT: p.atkT, onGround: p.onGround, ghosts: P.ghosts.activeCount(), hp: p.hp, hurtCD: p.hurtCD, dodgeT: p.dodgeT },
+    cam: { x: +feel.camX.toFixed(2), dist: +feel.camDist.toFixed(3), z: +feel.camZ.toFixed(3) },
+    trans: { active: stageTrans.active, from: stageTrans.from, to: stageTrans.to, t: +stageTrans.t.toFixed(2), dur: +stageTrans.dur.toFixed(2), camX: +stageTrans.camX.toFixed(2) },
+    threeA: { entered: threeA.entered, cleared: threeA.cleared, aggroT: +threeA.aggroT.toFixed(2), allyYield: threeA.allyYield },
+    minimax: { x: +WX(minimax.x).toFixed(2), z: +minimax.z.toFixed(2), hp: minimax.hp, state: minimax.state, atkWind: +minimax.atkWind.toFixed(2) },
+    haiku: { x: +WX(haiku.x).toFixed(2), z: +haiku.z.toFixed(2), hp: haiku.hp, state: haiku.state, atkWind: +haiku.atkWind.toFixed(2), atkTarget: haiku.atkTarget || "" },
+    llama: { x: +WX(llama.x).toFixed(2), z: +llama.z.toFixed(2), hp: llama.hp, state: llama.state, angerT: +(llama.angerT || 0).toFixed(2) },
     gem: { x: WX(gem.x), z: gem.z, hp: gem.hp, state: gem.state },
     pel: { hp: pel.hp, state: pel.state },
     oneB: { unlocked: oneB.unlocked, entered: oneB.entered },
     twoA: { unlocked: twoA.unlocked, entered: twoA.entered },
+    twoB: { entered: twoB.entered, phase: twoB.phase, cleared: twoB.cleared, sign: kimiSign.group.visible },
+    car2B: { x: +car2B.x.toFixed(2), z: car2B.z, hp: car2B.hp, maxHp: car2B.maxHp, mode: car2B.mode, active: car2B.active, visible: car2B.group.visible },
+    traffic: traffic2A.cars.map(function (c) { return { x: +c.x.toFixed(2), z: +c.z.toFixed(2), dir: c.dir, fly: c.flyT > 0, y: +c.flyY.toFixed(2) }; }),
+    hunyuanBall: hunyuanBall.visible,
     hyd: { x: WX(hydrogen.x), z: hydrogen.z, hp: hydrogen.hp, floatY: hydrogen.floatY, hitT: hydrogen.hitT, state: hydrogen.state, balloon: hydrogenBalloon.group.visible, ghosts: hydrogen.perf.ghosts.activeCount() },
     enemies: enemies.map(function (e) {
-      return { id: e.id, kind: e.kind, state: e.state, hp: e.hp, x: +WX(e.x).toFixed(2), z: +e.z.toFixed(2), angerT: +(e.angerT || 0).toFixed(2), hitT: +(e.hitT || 0).toFixed(2), ghosts: e.perf.ghosts.activeCount() };
+      return { id: e.id, model: e.model, seller: !!e.seller, kind: e.kind, state: e.state, hp: e.hp, x: +WX(e.x).toFixed(2), z: +e.z.toFixed(2), angerT: +(e.angerT || 0).toFixed(2), hitT: +(e.hitT || 0).toFixed(2), ghosts: e.perf.ghosts.activeCount() };
     }),
-    stage: scenePhase, cut: cut.active, cutT: cut.t, camZ: +feel.camZ.toFixed(3), fg: !!(world.foreground && world.foreground.visible)
+    stage: scenePhase, cut: cut.active, cutT: cut.t, camZ: +feel.camZ.toFixed(3), fg: !!(world.foreground && world.foreground.visible),
+    threeB: {
+      entered: threeB.entered, started: threeB.started, cleared: threeB.cleared, cine: threeB.cine, cineT: +threeB.cineT.toFixed(2),
+      winT: +threeB.winT.toFixed(2), half: threeB.halfTriggered, pendingQte: threeB.pendingQte,
+      activeSkill: threeB.activeSkill ? threeB.activeSkill.type : "", lastSkill: threeB.lastSkill, skillCD: +threeB.skillCD.toFixed(2),
+      history: threeB.skillHistory.slice(-6).join(","), sols: threeB.sols.length, spikes: threeB.spikes.length, stars: threeB.stars.length,
+      qte: { active: threeB.qte.active, t: +threeB.qte.t.toFixed(2), hits: threeB.qte.hits, need: threeB.qte.need, resultT: +threeB.qte.resultT.toFixed(2) },
+      astra: { hp: astra.hp, maxHp: astra.maxHp, state: astra.state, x: +WX(astra.x).toFixed(2), z: +astra.z.toFixed(2), scale: astra.scale, floatY: astra.floatY, stun: +(astra.stun || 0).toFixed(2), evil: astra.ch === astraEvilCh, aura: astraAura.visible, rootY: +astra.ch.root.position.y.toFixed(2), rootVis: astra.ch.root.visible },
+      claude: { vis: claudeCh.root.visible, x: +claudeCh.root.position.x.toFixed(2), y: +claudeCh.root.position.y.toFixed(2), z: +claudeCh.root.position.z.toFixed(2) }
+    },
+    ending: { active: ending.active, phase: ending.phase, t: +ending.t.toFixed(2), driveT: +ending.driveT.toFixed(2), card: document.getElementById("endingCard").classList.contains("show"), cap: document.getElementById("endingCap").textContent, body: document.body.className }
   };
 };
 
 // ================= 主循环 =================
+// 3A 通用更新：樱花花瓣 + Haiku 对玩家仇恨计时
+function update3A(dt) {
+  stage3A.update(dt);
+  if (threeA.aggroT > 0) threeA.aggroT = Math.max(0, threeA.aggroT - dt);
+}
+
+// ================= 场景 3B：星穹决战（惊破天 Astra）逻辑 =================
+function removeFromScene(o) { if (o && o.parent) o.parent.remove(o); }
+function astraWX() { return WX(astra.x); }
+// 惊破天形态名牌：白紫星神 → 惊破天·群星之主
+function setAstraTagForm(evil) {
+  if (!astra.tag) return;
+  const nm = astra.tag.firstChild;
+  if (nm && nm.nodeType === 3) nm.nodeValue = evil ? "Astra · 惊破天 " : "Astra · 星穹 Boss ";
+  if (astra.subEl) {
+    astra.subEl.textContent = evil ? "惊破天 · 群星之主" : "星穹之上…";
+    astra.subEl.style.color = evil ? "#ff8ad9" : "#c9a2ff";
+  }
+}
+
+function cleanupSkillVisuals(S) {
+  if (!S) return;
+  removeFromScene(S.tele); removeFromScene(S.beam); removeFromScene(S.glow); removeFromScene(S.moon);
+  S.tele = S.beam = S.glow = S.moon = null;
+}
+function clearThreeBHostiles() {
+  if (threeB.activeSkill) { cleanupSkillVisuals(threeB.activeSkill); threeB.activeSkill = null; }
+  removeFromScene(threeB.moon); removeFromScene(threeB.moonBeam); removeFromScene(threeB.telegraph);
+  threeB.moon = threeB.moonBeam = threeB.telegraph = null;
+  threeB.sols.forEach(function (s) { removeFromScene(s.group); removeFromScene(s.warn); });
+  threeB.sols.length = 0;
+  threeB.spikes.forEach(function (s) { removeFromScene(s.warn); removeFromScene(s.mesh); });
+  threeB.spikes.length = 0;
+  threeB.stars.forEach(function (s) { removeFromScene(s.mesh); });
+  threeB.stars.length = 0;
+  ui3b.qte(false);
+  threeB.qte.active = false; threeB.qte.resultT = 0;
+  threeB.castPose = 0;
+}
+
+function prepare3B() {
+  threeB.entered = true; threeB.started = false; threeB.fightStarted = false; threeB.cleared = false;
+  threeB.cine = ""; threeB.cineT = 0; threeB.winT = 0; threeB.halfTriggered = false; threeB.pendingQte = false;
+  threeB.fadeStarted = false;
+  threeB.skillCD = 1.6; threeB.lastSkill = ""; threeB.solId = 0; threeB.castPose = 0;
+  threeB.beh.samples.length = 0; threeB.beh.sampleT = 0;
+  threeB.qte = { active: false, t: 0, hits: 0, need: 16, max: 2.75, spawnT: 0, lastPressT: -1, resultT: 0 };
+  clearThreeBHostiles();
+  astraAura.visible = false;
+  claudeCh.root.visible = false;
+  astraEvilCh.root.visible = false;
+  astraLightCh.root.visible = false;
+  astraLightCh.root.position.set(0, 0, 0); astraLightCh.root.rotation.set(0, 0, 0); astraLightCh.root.scale.setScalar(1);
+  astra.ch = astraLightCh; astra.perf = astraLightPerf;
+  setAstraTagForm(false);
+  astra.x = PX_WX(ASTRA_X); astra.homeX = astra.x; astra.z = ASTRA_Z; astra.homeZ = ASTRA_Z;
+  astra.face = -1; astra.hp = ASTRA_MAX_HP; astra.maxHp = ASTRA_MAX_HP; astra.state = "wait"; astra.floatY = 0;
+  astra.hitT = 0; astra.stun = 0; astra.flash = 0; astra.radius = 0.46; astra.scale = 1.0;
+  astra.tagY = GROUND_Y + astraLightCh.height + 0.16;
+  refreshHp(astra); updateBossHud();
+  if (world.scene.background !== parkSky) world.scene.background = parkSky;
+  if (world.scene.fog !== parkFog) world.scene.fog = parkFog;
+  world.renderer.toneMappingExposure = parkExposure;
+  document.body.classList.remove("cine-3b");
+  ui3b.cine(false); ui3b.qte(false); ui3b.fade(false);
+}
+
+function begin3B() {
+  scenePhase = "3B";
+  stageDynamicsHideExcept("3B");
+  setStage3ASceneryVisible(false);
+  p.x = PX_WX(STAGE_ENTER["3B"].x); p.z = STAGE_ENTER["3B"].z; p.face = 1;
+  p.jump = 0; p.vj = 0; p.onGround = true; p.moving = false; p.atkT = 0; p.atkHit = false; p.dodgeT = 0; p.skillT = 0;
+  if (p.hp < 55) p.hp = 55;
+  updateHpHud();
+  keys.left = keys.right = keys.up = keys.down = false;
+  attackQueued = jumpQueued = dodgeQueued = skillQueued = false;
+  // 星穹环境：暗紫星空 + 冷紫雾
+  world.scene.background = cosmicSky;
+  world.scene.fog = new THREE.Fog(0x181036, 13.5, 30);
+  world.renderer.toneMappingExposure = 0.98;
+  world.setFocus(STAGE_CAM["3B"].x, p.z);
+  // 过场：Astra（白紫星神）一脚踹飞 Claude → 惊破天形态巨大化 → 直接一发大火球
+  threeB.started = true; threeB.fightStarted = false; threeB.cleared = false;
+  threeB.cine = "intro"; threeB.cineT = 0; threeB.halfTriggered = false; threeB.pendingQte = false;
+  threeB.activeSkill = null; threeB.skillCD = 1.5; threeB.lastSkill = ""; threeB.castPose = 0;
+  clearThreeBHostiles();
+  astra.ch = astraLightCh; astra.perf = astraLightPerf;
+  astraLightCh.root.visible = true; astraLightCh.root.position.set(ASTRA_X + 0.35, GROUND_Y + 0.06, ASTRA_Z);
+  astraLightCh.root.rotation.set(0, -1.25, 0); astraLightCh.root.scale.setScalar(1.0);
+  astra.x = PX_WX(ASTRA_X + 0.35); astra.z = ASTRA_Z; astra.face = -1; astra.state = "wait"; astra.hp = ASTRA_MAX_HP;
+  astra.tag.style.display = "none";
+  astraEvilCh.root.visible = false;
+  claudeCh.root.visible = true;
+  const C = threeB.cut;
+  C.claudeX = 45.85; C.claudeZ = 0.12; C.claudeY = 0; C.launched = false; C.claudeVx = 0; C.claudeVy = 0; C.claudeSpin = 0; C.claudeRot = 0; C.dashDone = false; C.transformed = false; C.castSol = false;
+  claudeCh.root.position.set(C.claudeX, GROUND_Y, C.claudeZ);
+  claudeCh.root.rotation.set(0, 1.25, 0);
+  astraAura.visible = false;
+  threeB.beh.samples.length = 0; threeB.beh.sampleT = 0;
+  ui3b.cine(true, "第 3 幕 · 星穹决战", "星穹之上 · Astra", "<b>Claude</b> 刚踏入星穹，<b>Astra</b> 已抬起脚……");
+  ui3b.fade(false);
+  audio.sfx("spawn");
+}
+
+function updateThreeBAura(dt) {
+  if (!astraAura.visible) return;
+  threeB.auraT += dt;
+  astraAura.position.set(astraWX(), GROUND_Y + 0.14, astra.z);
+  astraAura.rotation.y += dt * 0.85;
+  const s = 1.4 + Math.sin(threeB.auraT * 2.3) * 0.06;
+  astraAura.scale.setScalar(s);
+  const rings = astraAura.userData.rings;
+  if (rings) {
+    rings[2].position.y = 0.82 + Math.sin(threeB.auraT * 1.7) * 0.08;
+    rings[1].scale.setScalar(1 + Math.sin(threeB.auraT * 1.9) * 0.1);
+  }
+}
+
+function updateThreeBCine(dt, realDt) {
+  const C = threeB.cut;
+  threeB.cineT += dt;
+  const t = threeB.cineT;
+  const rootA = astraLightCh.root, rootE = astraEvilCh.root, rc = claudeCh.root;
+  const FACE_L = -1.25, FACE_R = 1.25;
+  // Claude 站/被踹飞
+  if (!C.launched) {
+    rc.visible = true;
+    rc.position.set(C.claudeX, GROUND_Y + C.claudeY, C.claudeZ);
+    rc.rotation.set(0, FACE_R, 0);
+  } else {
+    C.claudeVy -= 13 * dt; C.claudeX += C.claudeVx * dt; C.claudeY += C.claudeVy * dt; C.claudeRot += C.claudeSpin * dt;
+    if (C.claudeY < 0.05 && C.claudeVy < 0) {
+      C.claudeY = 0.05;
+      if (C.claudeVy < -1.5) { C.claudeVy = -C.claudeVy * 0.32; dustAt(PX_WX(C.claudeX), 5, C.claudeZ); audio.sfx("pop"); }
+      else C.claudeVy = 0;
+    }
+    rc.visible = C.claudeX > 42.35 && t < 2.5;
+    rc.position.set(C.claudeX, GROUND_Y + C.claudeY, C.claudeZ);
+    rc.rotation.set(0, FACE_R, C.claudeRot);
+  }
+  // Astra 动作
+  if (t < 0.66) {
+    rootA.visible = true; rootE.visible = false;
+    rootA.position.set(ASTRA_X + 0.35, GROUND_Y + 0.06 + Math.sin(t * 3.1) * 0.015, ASTRA_Z);
+    rootA.rotation.set(0, FACE_L, 0);
+    if (claudeCh.footA) claudeCh.footA.rotation.x = 0;
+  } else if (t < 1.04) {
+    // 冲刺 → 一脚
+    const u0 = Math.max(0, Math.min(1, (t - 0.66) / 0.38));
+    const u = u0 * u0 * (3 - 2 * u0);
+    rootA.visible = true; rootE.visible = false;
+    rootA.position.set(ASTRA_X + 0.35 - 0.68 * u, GROUND_Y + 0.1 + Math.sin(Math.PI * u) * 0.12, ASTRA_Z);
+    rootA.rotation.set(0, FACE_L, 0.22 * Math.sin(Math.PI * u));
+    if (claudeCh.footA) claudeCh.footA.rotation.x = -1.0 * u;
+    if (!C.dashDone && u > 0.28) {
+      C.dashDone = true;
+      dustAt(PX_WX(ASTRA_X), 6, ASTRA_Z);
+      world.fx.spawnRing(ASTRA_X + 0.1, GROUND_Y + 0.12, ASTRA_Z, 0xffe08a, { scale: 1.1, life: 0.28 });
+    }
+  } else {
+    if (!C.launched) {
+      C.launched = true;
+      C.claudeX = 45.95; C.claudeY = 0.12; C.claudeVx = -8.6; C.claudeVy = 4.9; C.claudeSpin = -10; C.claudeRot = 0;
+      comicAt("吃我一脚！", PX_WX(45.4), GROUND - 390, "#ffd15c", 36, 0.12);
+      burstStars(PX_WX(45.5), GROUND - 220, 12, 0.12);
+      burstBubbles(PX_WX(45.5), GROUND - 180, 5, 0.12);
+      world.fx.spawnRing(45.55, GROUND_Y + 0.72, 0.12, 0xffe08a, { scale: 1.6, life: 0.34 });
+      kickCamera(0.6, 0.3);
+      audio.sfx("hit"); audio.sfx("ko");
+    }
+    if (t < 1.82) {
+      const k = Math.min(1, (t - 1.04) / 0.78);
+      rootA.visible = true; rootE.visible = false;
+      rootA.position.set(ASTRA_X + 0.35 - 0.68 * (1 - k) * 0.25, GROUND_Y + 0.06 + k * 0.14, ASTRA_Z);
+      rootA.rotation.set(0, FACE_L, 0.1 * (1 - k));
+      if (claudeCh.footA) claudeCh.footA.rotation.x = -1.0 * (1 - k);
+      if (k > 0.45) ui3b.cineSub("……一脚把 <b>Claude</b> 踹飞了！<b>Astra</b> 的惊破天正在苏醒……");
+    } else {
+      // 惊破天觉醒：换成巨大邪恶形态
+      rootA.visible = false;
+      rootE.visible = true;
+      const tk = Math.min(1, (t - 1.82) / 0.52);
+      rootE.position.set(ASTRA_X, GROUND_Y + 0.14 + Math.sin(t * 2.2) * 0.03 + (1 - tk) * 0.12, ASTRA_Z);
+      rootE.rotation.set(0, FACE_L, Math.sin(t * 1.6) * 0.035);
+      rootE.scale.setScalar(1.0 + 0.45 * tk);
+      if (!C.transformed) {
+        C.transformed = true;
+        setAstraTagForm(true);
+        astra.x = PX_WX(ASTRA_X); astra.z = ASTRA_Z;
+        astraAura.visible = true; astraAura.position.set(ASTRA_X, GROUND_Y + 0.14, ASTRA_Z); astraAura.scale.setScalar(1.3);
+        for (let i = 0; i < 3; i++) world.fx.spawnRing(ASTRA_X, GROUND_Y + 0.2 + i * 0.35, ASTRA_Z, [0xff7ad9, 0xffe08a, 0xb79cff][i], { scale: 1.4 + i * 0.3, life: 0.42 + i * 0.08 });
+        burstStars(PX_WX(ASTRA_X), GROUND - 260, 20, ASTRA_Z);
+        burstBubbles(PX_WX(ASTRA_X), GROUND - 180, 8, ASTRA_Z);
+        comicAt("惊破天·觉醒！", PX_WX(ASTRA_X), GROUND - 405, "#ff7ad9", 40, ASTRA_Z);
+        kickCamera(0.85, 0.42);
+        audio.sfx("spawn"); audio.sfx("ko");
+      }
+      if (t < 2.58) ui3b.cineSub("<b>惊破天形态 · 群星之主</b> —— Astra 变得巨大又邪恶！");
+    }
+  }
+  // 强化技能起手：先来一发大火球
+  if (t >= 2.58 && !C.castSol) {
+    C.castSol = true;
+    rootE.visible = true; rootA.visible = false;
+    const tx = WX(p.x), tz = clamp(p.z, Z_MIN, Z_MAX);
+    spawnSol(tx, tz, 1.18);
+    comicAt("先接一发大火球！", PX_WX(ASTRA_X), GROUND - 385, "#ff9a3c", 32, ASTRA_Z);
+    ui3b.cineSub("变完身直接来一发<b>大火球</b>！快闪开！");
+    audio.sfx("stun");
+  }
+  if (C.castSol && rootE.visible) {
+    if (astraEvilCh.armA) astraEvilCh.armA.rotation.x = -2.35 + Math.sin(t * 15) * 0.12;
+    if (astraEvilCh.forearmA) astraEvilCh.forearmA.rotation.x = -0.32;
+    if (astraEvilCh.armB) astraEvilCh.armB.rotation.x = -1.0;
+    if (astraEvilCh.forearmB) astraEvilCh.forearmB.rotation.x = -0.4;
+  }
+  updateThreeBAura(dt);
+  if (t >= 3.55) {
+    // 过场结束：切换为惊破天 Astra 战斗状态
+    claudeCh.root.visible = false;
+    astraLightCh.root.visible = false;
+    astraLightCh.root.position.set(0, 0, 0); astraLightCh.root.rotation.set(0, 0, 0); astraLightCh.root.scale.setScalar(1);
+    astra.ch = astraEvilCh; astra.perf = astraEvilPerf;
+    astraEvilCh.root.visible = true; astraEvilCh.root.scale.setScalar(1.45);
+    astraEvilCh.root.position.set(ASTRA_X, GROUND_Y + 0.14, ASTRA_Z);
+    astraEvilCh.root.rotation.set(0, FACE_L, 0);
+    astra.x = PX_WX(ASTRA_X); astra.z = ASTRA_Z; astra.face = -1; astra.state = "walk"; astra.hp = ASTRA_MAX_HP; astra.maxHp = ASTRA_MAX_HP;
+    astra.floatY = 0.14; astra.scale = 1.45; astra.radius = 0.56;
+    astra.tagY = GROUND_Y + astraEvilCh.height * 1.45 + 0.14;
+    astra.hitT = 0; astra.stun = 0; astra.flash = 0;
+    resetEnemyTransforms(astra);
+    astraEvilCh.root.visible = true; astra.tag.style.display = "";
+    threeB.cine = ""; threeB.cineT = 0; threeB.fightStarted = true; threeB.castPose = 0;
+    threeB.skillCD = 1.1; threeB.activeSkill = null;
+    threeB.beh.samples.length = 0; threeB.beh.sampleT = 0;
+    ui3b.cine(false); ui3b.cineSub("");
+    document.body.classList.remove("cine-3b");
+    refreshHp(astra); updateBossHud(); updateCombatHud();
+    showToast("场景 3B · 击倒惊破天 Astra，成为 SOTA！", 3.8);
+  }
+}
+
+// ---------- Astra 行为学习 / 自适应选招 ----------
+function astraMetrics() {
+  const S = threeB.beh.samples;
+  if (S.length < 3) return { xSpan: 1, zSpan: 1, jumpFrac: 0, atkFrac: 0, moveAvg: 0.1, vx: 0, vz: 0 };
+  let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9, jumps = 0, atk = 0;
+  for (let i = 0; i < S.length; i++) {
+    minX = Math.min(minX, S[i].x); maxX = Math.max(maxX, S[i].x);
+    minZ = Math.min(minZ, S[i].z); maxZ = Math.max(maxZ, S[i].z);
+    jumps += S[i].jump; atk += S[i].atk;
+  }
+  let move = 0;
+  for (let i = 1; i < S.length; i++) move += Math.hypot(S[i].x - S[i - 1].x, S[i].z - S[i - 1].z);
+  const n = S.length;
+  return {
+    xSpan: maxX - minX, zSpan: maxZ - minZ, jumpFrac: jumps / n, atkFrac: atk / n,
+    moveAvg: move / Math.max(1, n - 1), vx: (S[n - 1].x - S[0].x) / Math.max(0.1, (n - 1) * 0.1), vz: (S[n - 1].z - S[0].z) / Math.max(0.1, (n - 1) * 0.1)
+  };
+}
+function predictPlayer(dtAhead) {
+  const m = astraMetrics();
+  return {
+    x: clamp(WX(p.x) + clamp(m.vx, -4.5, 4.5) * dtAhead, 43.15, 49.85),
+    z: clamp(p.z + clamp(m.vz, -3.2, 3.2) * dtAhead, Z_MIN, Z_MAX)
+  };
+}
+function chooseAstraSkill() {
+  const m = astraMetrics();
+  const dist = Math.abs(WX(p.x) - astraWX());
+  // 针对玩家暴露的破绽：站桩/不跳 → Terra 地刺；单向移动/贴边 → Luna 月光；远距离/爱跳 → Sol 火球
+  let scTerra = 1.0 + (m.moveAvg < 0.05 ? 1.25 : 0.15) + (m.jumpFrac < 0.2 ? 0.75 : -0.25) + (dist < 2.2 ? 0.3 : 0);
+  let scLuna = 1.0 + (Math.min(m.xSpan, m.zSpan) < 0.85 ? 0.75 : 0.1) + (m.jumpFrac > 0.22 ? 0.3 : 0) + (m.moveAvg > 0.06 ? 0.3 : 0);
+  let scSol = 1.0 + (dist > 2.2 ? 0.65 : 0.05) + (m.jumpFrac > 0.3 ? 0.4 : 0) + (m.atkFrac > 0.28 ? 0.15 : 0);
+  const last = threeB.lastSkill;
+  if (last === "terra") scTerra *= 0.45;
+  if (last === "luna") scLuna *= 0.45;
+  if (last === "sol") scSol *= 0.45;
+  scTerra += Math.random() * 0.3; scLuna += Math.random() * 0.3; scSol += Math.random() * 0.3;
+  if (m.jumpFrac > 0.42) scLuna += 0.25; // 一直跳：月光横向/纵向不靠跳躲
+  if (m.moveAvg < 0.03) scSol += 0.15;
+  if (scTerra >= scLuna && scTerra >= scSol) return "terra";
+  if (scLuna >= scSol) return "luna";
+  return "sol";
+}
+
+// ---------- Sol：大火球 ----------
+function spawnSol(tx, tz, dur) {
+  const g = createSolFireball();
+  world.scene.add(g);
+  const sx = astraWX() - 0.25, sy = 1.45, sz = astra.z;
+  g.position.set(sx, sy, sz);
+  g.scale.setScalar(0.42);
+  const warnMat = new THREE.MeshBasicMaterial({ color: 0xff6b3a, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
+  const warn = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.82, 28), warnMat);
+  warn.rotation.x = -Math.PI / 2;
+  warn.position.set(tx, 0.105, tz);
+  world.scene.add(warn);
+  const s = { group: g, warn: warn, warnMat: warnMat, sx: sx, sy: sy, sz: sz, tx: tx, tz: tz, t: 0, dur: dur || 1.0, radius: 0.95, arc: 1.55 };
+  threeB.sols.push(s);
+  return s;
+}
+function updateThreeBSols(dt) {
+  for (let i = threeB.sols.length - 1; i >= 0; i--) {
+    const s = threeB.sols[i];
+    s.t += dt;
+    const u = Math.min(1, s.t / s.dur);
+    const wx = s.sx + (s.tx - s.sx) * u, wz = s.sz + (s.tz - s.sz) * u;
+    const wy = (1 - u) * s.sy + u * 0.16 + Math.sin(Math.PI * u) * s.arc;
+    s.group.position.set(wx, wy, wz);
+    s.group.rotation.x += dt * 7; s.group.rotation.y += dt * 5; s.group.rotation.z += dt * 3;
+    const sc = 0.42 + u * 0.86;
+    s.group.scale.setScalar(sc);
+    const pulse = 0.85 + Math.sin(s.t * 22) * 0.13;
+    s.warn.scale.setScalar(pulse + u * 0.35);
+    s.warnMat.opacity = 0.4 + Math.abs(Math.sin(s.t * 13)) * 0.4;
+    if (u >= 1) {
+      // 爆炸：范围伤害（闪避无敌帧 / 受伤无敌帧可避）
+      if (Math.hypot(WX(p.x) - s.tx, p.z - s.tz) <= s.radius && p.dodgeT <= 0 && p.hurtCD <= 0) {
+        hurtPlayer(18, s.tx >= WX(p.x) ? -1 : 1);
+      }
+      world.fx.spawnRing(s.tx, GROUND_Y + 0.1, s.tz, 0xffb347, { scale: 2.1, life: 0.42 });
+      world.fx.spawnRing(s.tx, GROUND_Y + 0.32, s.tz, 0xffe36b, { scale: 1.45, life: 0.32 });
+      burstStars(PX_WX(s.tx), GROUND - 150, 16, s.tz);
+      burstBubbles(PX_WX(s.tx), GROUND - 110, 6, s.tz);
+      world.fx.spawnDebris(s.tx, 0.25, s.tz, "dust", 12);
+      kickCamera(0.55, 0.3);
+      audio.sfx("ko"); audio.sfx("hit");
+      removeFromScene(s.group); removeFromScene(s.warn);
+      threeB.sols.splice(i, 1);
+    }
+  }
+}
+
+// ---------- Terra：延迟随机地刺（从下往上刺） ----------
+function spawnTerraSpikes() {
+  const px = WX(p.x), pz = p.z;
+  const pred = predictPlayer(0.85);
+  const spots = [
+    { x: px, z: pz }, { x: pred.x, z: pred.z },
+    { x: clamp(px + (Math.random() - 0.5) * 1.5, 43.2, 49.8), z: clamp(pz + (Math.random() - 0.5) * 1.5, Z_MIN + 0.1, Z_MAX - 0.1) },
+    { x: clamp(px + (Math.random() - 0.5) * 2.1, 43.2, 49.8), z: clamp(pz + (Math.random() - 0.5) * 2.1, Z_MIN + 0.1, Z_MAX - 0.1) },
+    { x: 43.4 + Math.random() * 6.2, z: Z_MIN + 0.2 + Math.random() * (Z_MAX - Z_MIN - 0.4) },
+    { x: 43.4 + Math.random() * 6.2, z: Z_MIN + 0.2 + Math.random() * (Z_MAX - Z_MIN - 0.4) }
+  ];
+  spots.forEach(function (sp, i) {
+    const warnMat = new THREE.MeshBasicMaterial({ color: 0xc06bff, transparent: true, opacity: 0.65, side: THREE.DoubleSide });
+    const warn = new THREE.Mesh(new THREE.RingGeometry(0.25, 0.36, 20), warnMat);
+    warn.rotation.x = -Math.PI / 2;
+    warn.position.set(sp.x, 0.1, sp.z);
+    world.scene.add(warn);
+    const mesh = createTerraSpike();
+    mesh.position.set(sp.x, -0.95, sp.z);
+    mesh.visible = false;
+    mesh.rotation.y = Math.random() * 1.4;
+    world.scene.add(mesh);
+    threeB.spikes.push({
+      wx: sp.x, wz: sp.z, t: 0, delay: 0.68 + i * 0.04 + Math.random() * 0.16,
+      spawned: false, hit: false, warn: warn, warnMat: warnMat, mesh: mesh
+    });
+  });
+}
+function updateThreeBSpikes(dt) {
+  for (let i = threeB.spikes.length - 1; i >= 0; i--) {
+    const s = threeB.spikes[i];
+    s.t += dt;
+    if (s.t < s.delay) {
+      const k = s.t / s.delay;
+      s.warn.scale.setScalar(0.72 + k * 0.42 + Math.sin(s.t * 24) * 0.07);
+      s.warnMat.opacity = 0.4 + k * 0.35 + Math.abs(Math.sin(s.t * 16)) * 0.2;
+      continue;
+    }
+    if (!s.spawned) { s.spawned = true; s.mesh.visible = true; s.warn.visible = false; audio.sfx("pop"); }
+    const rt = s.t - s.delay;
+    // 从地下升起（延迟后 0.12s 冲出，停留 0.22s，再缩回）
+    let k;
+    if (rt < 0.12) k = rt / 0.12;
+    else if (rt < 0.36) k = 1;
+    else k = Math.max(0, 1 - (rt - 0.36) / 0.2);
+    const ease = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    s.mesh.position.y = -0.95 + ease * 1.0;
+    s.mesh.rotation.y += dt * 1.4;
+    if (rt < 0.34 && !s.hit && k > 0.55) {
+      const jumping = p.jump > 20; // 跳起来可以躲过地刺
+      if (jumping && p.dodgeT <= 0) {
+        if (!s.notedJump) { s.notedJump = true; comicAt("跳过去了!", p.x, GROUND - 320, "#c4a8ff", 26, p.z); }
+      } else if (!jumping && p.dodgeT <= 0 && p.hurtCD <= 0 && Math.hypot(WX(p.x) - s.wx, p.z - s.wz) <= 0.38) {
+        s.hit = true;
+        hurtPlayer(13, s.wx >= WX(p.x) ? -1 : 1);
+        world.fx.spawnRing(s.wx, 0.16, s.wz, 0xc06bff, { scale: 1.2, life: 0.3 });
+      }
+    }
+    if (rt > 0.62) {
+      removeFromScene(s.mesh); removeFromScene(s.warn);
+      threeB.spikes.splice(i, 1);
+    }
+  }
+}
+
+// ---------- Luna：像死星的月亮 + X/Y 轴月光攻击 ----------
+function createLunaSkillData() {
+  const m = astraMetrics();
+  let mode;
+  if (m.xSpan - m.zSpan > 0.3) mode = "x";        // 玩家主要在横轴移动 → 沿着 X 轴的横斩月光（锁 z）
+  else if (m.xSpan - m.zSpan < -0.3) mode = "z";  // 玩家主要在纵深移动 → 沿 Y（屏幕纵轴）的纵贯月光（锁 x）
+  else mode = threeB.lastLuna === "x" ? "z" : "x";
+  threeB.lastLuna = mode;
+  const pred = predictPlayer(0.6);
+  const zBeam = clamp(pred.z, Z_MIN + 0.28, Z_MAX - 0.28);
+  const xBeam = clamp(pred.x, 43.35, 49.65);
+  return { type: "luna", t: 0, mode: mode, zBeam: zBeam, xBeam: xBeam, moon: null, tele: null, beam: null, glow: null, hitDone: false };
+}
+function createLunaVisuals(S) {
+  const moon = createMoonModel();
+  moon.scale.setScalar(1.15);
+  world.scene.add(moon);
+  S.moon = moon;
+  const tgMat = new THREE.MeshBasicMaterial({ color: 0xff6fd6, transparent: true, opacity: 0.55 });
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0xa8ffd8, transparent: true, opacity: 0.9 });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xb79cff, transparent: true, opacity: 0.36 });
+  if (S.mode === "x") {
+    S.tele = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.02, 0.58), tgMat); S.tele.position.set(46.55, 0.115, S.zBeam);
+    S.beam = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.26, 0.24), beamMat); S.beam.position.set(46.55, 0.72, S.zBeam);
+    S.glow = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.52, 0.5), glowMat); S.glow.position.copy(S.beam.position);
+  } else {
+    S.tele = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.02, 6.7), tgMat); S.tele.position.set(S.xBeam, 0.115, 0.8);
+    S.beam = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, 6.7), beamMat); S.beam.position.set(S.xBeam, 0.72, 0.8);
+    S.glow = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.52, 6.7), glowMat); S.glow.position.copy(S.beam.position);
+  }
+  S.tele.visible = false; S.beam.visible = false; S.glow.visible = false;
+  S.tgMat = tgMat; S.beamMat = beamMat; S.glowMat = glowMat;
+  world.scene.add(S.tele); world.scene.add(S.beam); world.scene.add(S.glow);
+}
+function updateLunaSkill(S, dt) {
+  S.t += dt;
+  const t = S.t;
+  const baseX = clamp(astraWX() - 0.55, 43.6, 49.2), baseY = 2.0 + Math.sin(t * 2.2) * 0.05, baseZ = -0.95;
+  // 月亮：召唤出现 → 蓄能 → 发射
+  if (S.moon) {
+    const mk = Math.min(1, t / 0.42);
+    S.moon.position.set(baseX, baseY, baseZ);
+    S.moon.rotation.set(-0.05, 0, Math.sin(t * 1.4) * 0.25);
+    const ms = (0.2 + 0.95 * mk) * (t > 1.32 && t < 1.7 ? 1.16 + Math.sin(t * 40) * 0.04 : 1);
+    S.moon.scale.setScalar(ms);
+    if (S.moon.userData.core) S.moon.userData.core.material.color.set(t > 0.75 ? 0x9fffd0 : 0x7fe9a8);
+    if (S.moon.userData.core) S.moon.userData.core.material.opacity = 0.5 + Math.abs(Math.sin(t * 9)) * 0.45;
+  }
+  if (t >= 0.55) S.tele.visible = true;
+  if (S.tele.visible) {
+    const tk = Math.max(0, Math.min(1, (t - 0.55) / 0.75));
+    S.tgMat.opacity = 0.35 + tk * 0.3 + Math.abs(Math.sin(t * 16)) * 0.25;
+    if (S.mode === "x") S.tele.scale.set(1, 1, 0.6 + tk * 0.75);
+    else S.tele.scale.set(0.6 + tk * 0.75, 1, 1);
+  }
+  if (t >= 1.32 && t < 1.74) {
+    S.tele.visible = false;
+    S.beam.visible = true; S.glow.visible = true;
+    const k = Math.min(1, (t - 1.32) / 0.12) * Math.min(1, (1.74 - t) / 0.14);
+    if (S.mode === "x") {
+      S.beam.scale.set(1, 0.5 + k * 0.9, 0.8 + k * 0.5);
+      S.glow.scale.set(1, 0.5 + k * 0.9, 0.8 + k * 0.5);
+    } else {
+      S.beam.scale.set(0.8 + k * 0.5, 0.5 + k * 0.9, 1);
+      S.glow.scale.set(0.8 + k * 0.5, 0.5 + k * 0.9, 1);
+    }
+    if (!S.hitDone) {
+      const hit = S.mode === "x" ? Math.abs(p.z - S.zBeam) <= 0.34 : Math.abs(WX(p.x) - S.xBeam) <= 0.36;
+      if (hit && p.dodgeT <= 0 && p.hurtCD <= 0) {
+        S.hitDone = true;
+        hurtPlayer(14, astraWX() >= WX(p.x) ? -1 : 1);
+        comicAt(S.mode === "x" ? "月光横斩!" : "月光纵贯!", p.x, GROUND - 350, "#b79cff", 32, p.z);
+        kickCamera(0.45, 0.25);
+      }
+    }
+  } else if (t >= 1.74) {
+    S.beam.visible = false; S.glow.visible = false;
+    S.tele.visible = false;
+  }
+  if (t >= 2.02) {
+    cleanupSkillVisuals(S);
+    threeB.activeSkill = null;
+    threeB.skillCD = 1.15 + Math.random() * 0.45;
+    threeB.castPose = 0;
+  }
+}
+
+// ---------- 过场 / 战斗：Astra 出招 ----------
+function startAstraSkill(type) {
+  let S;
+  if (type === "luna") {
+    S = createLunaSkillData();
+    createLunaVisuals(S);
+    threeB.activeSkill = S;
+    comicAt(S.mode === "x" ? "Luna·月光横斩！" : "Luna·月光纵贯！", astra.x, GROUND - 385, "#b79cff", 32, astra.z);
+    audio.sfx("spawn");
+    threeB.castPose = 0.85;
+  } else if (type === "terra") {
+    S = { type: "terra", t: 0, spawned: false };
+    threeB.activeSkill = S;
+    comicAt("Terra·地刺！", astra.x, GROUND - 385, "#c4a8ff", 32, astra.z);
+    audio.sfx("stun");
+    threeB.castPose = 0.8;
+  } else {
+    S = { type: "sol", t: 0, spawned: false };
+    threeB.activeSkill = S;
+    comicAt("Sol·大火球！", astra.x, GROUND - 380, "#ffbe5e", 32, astra.z);
+    audio.sfx("stun");
+    threeB.castPose = 0.9;
+  }
+  threeB.lastSkill = type;
+  threeB.skillHistory.push(type);
+  if (threeB.skillHistory.length > 6) threeB.skillHistory.shift();
+}
+function updateAstraSkill(dt) {
+  const S = threeB.activeSkill;
+  if (!S) return;
+  S.t += dt;
+  if (S.type === "luna") { updateLunaSkill(S, dt); return; }
+  if (S.type === "terra") {
+    if (S.t >= 0.16 && !S.spawned) { S.spawned = true; spawnTerraSpikes(); }
+    threeB.castPose = Math.max(threeB.castPose, 0.45);
+    if (S.t >= 1.15) {
+      threeB.activeSkill = null; threeB.skillCD = 1.1 + Math.random() * 0.45; threeB.castPose = 0;
+    }
+    return;
+  }
+  // sol
+  if (S.t >= 0.4 && !S.spawned) {
+    S.spawned = true;
+    const pred = predictPlayer(0.5);
+    const m = astraMetrics();
+    // 玩家贴脸/站桩时直接砸脚下；灵活走位时预判落点
+    const tx = m.moveAvg < 0.05 ? WX(p.x) : pred.x;
+    const tz = m.moveAvg < 0.05 ? p.z : pred.z;
+    spawnSol(clamp(tx, 43.2, 49.8), clamp(tz, Z_MIN, Z_MAX), 0.95);
+    threeB.castPose = 1;
+  }
+  if (S.t >= 1.0) {
+    threeB.activeSkill = null; threeB.skillCD = 1.05 + Math.random() * 0.45; threeB.castPose = 0;
+  }
+}
+
+// ---------- 半血 QTE：群星轰击，连点普攻打回去 ----------
+function startAstraQte() {
+  threeB.pendingQte = false;
+  if (threeB.activeSkill) { cleanupSkillVisuals(threeB.activeSkill); threeB.activeSkill = null; }
+  // 清掉残留弹幕，专心接群星
+  threeB.sols.forEach(function (s) { removeFromScene(s.group); removeFromScene(s.warn); }); threeB.sols.length = 0;
+  threeB.spikes.forEach(function (s) { removeFromScene(s.mesh); removeFromScene(s.warn); }); threeB.spikes.length = 0;
+  threeB.qte = { active: true, t: 0, hits: 0, need: 16, max: 2.75, spawnT: 0, lastPressT: -1, resultT: 0 };
+  keys.left = keys.right = keys.up = keys.down = false;
+  threeB.castPose = 1;
+  ui3b.qte(true, 0, '群星轰击！连点 <kbd>J</kbd> / <kbd>普攻</kbd> 打回去！', "");
+  comicAt("Astra·群星轰击！", astra.x, GROUND - 395, "#ff7ad9", 34, astra.z);
+  audio.sfx("spawn"); audio.sfx("stun");
+  kickCamera(0.4, 0.2);
+  astra.stun = 0;
+}
+function spawnQteStar() {
+  const g = createStarBolt();
+  world.scene.add(g);
+  const side = Math.random() < 0.5 ? -1 : 1;
+  const sx = clamp(WX(p.x) + (Math.random() - 0.5) * 2.6, 43.2, 49.9);
+  const sy = 2.9 + Math.random() * 0.9, sz = p.z + (side * 0.6 + (Math.random() - 0.5) * 0.6);
+  const tx = WX(p.x) + (Math.random() - 0.5) * 0.4, tz = p.z + (Math.random() - 0.5) * 0.25;
+  g.position.set(sx, sy, sz);
+  threeB.stars.push({ mesh: g, sx: sx, sy: sy, sz: sz, tx: tx, ty: 0.25, tz: tz, t: 0, dur: 0.42 + Math.random() * 0.16 });
+}
+function updateThreeBStars(dt) {
+  for (let i = threeB.stars.length - 1; i >= 0; i--) {
+    const s = threeB.stars[i];
+    s.t += dt;
+    const u = Math.min(1, s.t / s.dur);
+    s.mesh.position.set(s.sx + (s.tx - s.sx) * u, s.sy + (s.ty - s.sy) * u, s.sz + (s.tz - s.sz) * u);
+    s.mesh.rotation.x += dt * 10; s.mesh.rotation.y += dt * 8;
+    if (u >= 1) {
+      world.fx.spawnRing(s.tx, 0.3, s.tz, 0xffe36b, { scale: 0.5, life: 0.2 });
+      removeFromScene(s.mesh);
+      threeB.stars.splice(i, 1);
+    }
+  }
+}
+function qteHit() {
+  const q = threeB.qte;
+  if (!q.active || q.resultT > 0) return;
+  if (q.lastPressT >= 0 && q.t - q.lastPressT < 0.04) return;
+  q.lastPressT = q.t;
+  q.hits++;
+  const ratio = Math.min(1, q.hits / q.need);
+  ui3b.qte(true, ratio, '群星轰击！连点 <kbd>J</kbd> / <kbd>普攻</kbd> 打回去！', "");
+  // 打回去的星屑
+  const wx = WX(p.x), wy = 0.78 + p.jump * U;
+  world.fx.spawnRing(wx, wy, p.z, 0xffe36b, { scale: 0.55 + ratio * 0.5, life: 0.2 });
+  burstStars(p.x, GROUND - 230, 3, p.z);
+  audio.sfx("slap");
+  if (Math.random() < 0.5) comicAt(["啪!", "打回去!", "咿呀!"][(Math.random() * 3) | 0], p.x, GROUND - 340, "#ffe36b", 26, p.z);
+  if (q.hits >= q.need) finishAstraQte(true);
+}
+function finishAstraQte(success) {
+  const q = threeB.qte;
+  q.resultT = 1.05;
+  threeB.castPose = 0;
+  if (success) {
+    ui3b.qte(true, 1, "打回去了！大招条回满！", "ok");
+    p.energy = 100; updateCombatHud();
+    astra.hp = Math.max(1, astra.hp - 2); astra.hitT = 0.6; astra.stun = 1.2;
+    astra.x = PX_WX(ASTRA_X); astra.z = ASTRA_Z;
+    refreshHp(astra); updateBossHud();
+    const wx = astraWX();
+    world.fx.spawnRing(wx, 0.3, astra.z, 0xff7ad9, { scale: 1.9, life: 0.5 });
+    world.fx.spawnRing(wx, 0.55, astra.z, 0xffe36b, { scale: 1.4, life: 0.42 });
+    burstStars(PX_WX(wx), GROUND - 240, 20, astra.z);
+    burstBubbles(PX_WX(wx), GROUND - 170, 8, astra.z);
+    comicAt("群星打回去啦！", p.x, GROUND - 380, "#ffe36b", 36, p.z);
+    comicAt("星穹反噬！", astra.x, GROUND - 340, "#ff7ad9", 32, astra.z);
+    kickCamera(0.6, 0.32);
+    audio.sfx("hit"); audio.sfx("ko"); audio.sfx("pop");
+    st.combo += 2; st.comboTimer = 2.2; comboEl.textContent = st.combo;
+    st.hitstop = Math.max(st.hitstop, FEEL.hitstopHeavy);
+    showToast("QTE 成功！把群星打了回去，大招条回满！", 3.2);
+  } else {
+    ui3b.qte(true, 0, "没打回去……", "fail");
+    if (p.dodgeT <= 0 && p.hurtCD <= 0) hurtPlayer(24, astraWX() >= WX(p.x) ? -1 : 1);
+    const wx = WX(p.x), wz = p.z;
+    world.fx.spawnRing(wx, 0.3, wz, 0xff7ad9, { scale: 1.8, life: 0.45 });
+    burstStars(p.x, GROUND - 180, 16, p.z);
+    comicAt("群星轰击！", p.x, GROUND - 370, "#ff7ad9", 36, p.z);
+    kickCamera(0.7, 0.35);
+    audio.sfx("ko");
+    showToast("QTE 失败……被群星轰中了！", 2.8);
+  }
+  threeB.skillCD = 1.9;
+  // 清空剩余星弹
+  threeB.stars.forEach(function (s) { removeFromScene(s.mesh); });
+  threeB.stars.length = 0;
+}
+function updateAstraQte(dt) {
+  const q = threeB.qte;
+  if (!q.active) return;
+  if (q.resultT > 0) {
+    q.resultT -= dt;
+    if (q.resultT <= 0) {
+      q.active = false; q.resultT = 0;
+      ui3b.qte(false);
+    }
+    updateThreeBStars(dt);
+    return;
+  }
+  q.t += dt;
+  q.spawnT += dt;
+  if (q.spawnT >= 0.115) { q.spawnT = 0; spawnQteStar(); }
+  updateThreeBStars(dt);
+  if (q.t >= q.max) finishAstraQte(false);
+}
+
+// ---------- 3B 主更新（战斗中） ----------
+function updateThreeB(dt, realDt) {
+  if (scenePhase !== "3B" || threeB.cine) return;
+  // 行为采样（给自适应选招用：跳/站桩/移动轴/攻击频率）
+  threeB.beh.sampleT += dt;
+  if (threeB.beh.sampleT >= 0.1 && !threeB.cleared) {
+    threeB.beh.sampleT = 0;
+    threeB.beh.samples.push({ x: WX(p.x), z: p.z, jump: p.jump > 8 ? 1 : 0, atk: p.atkT > 0 ? 1 : 0 });
+    if (threeB.beh.samples.length > 26) threeB.beh.samples.shift();
+  }
+  // 常驻弹幕更新
+  updateThreeBSols(dt);
+  updateThreeBSpikes(dt);
+  updateThreeBAura(dt);
+  // 玩家离场保护？3B 不开放右缘出口，只等击倒 Astra
+  if (threeB.cleared || astra.hp <= 0 || astra.state !== "walk") {
+    if (threeB.cleared) {
+      threeB.winT += dt;
+      threeB.castPose = Math.max(0, threeB.castPose - dt * 3);
+      if (threeB.winT > 1.9 && !ending.active) startEnding();
+    }
+    return;
+  }
+  // 半血群星轰击 QTE
+  if (threeB.qte.active) { updateAstraQte(dt); return; }
+  if (threeB.pendingQte && !threeB.activeSkill) {
+    startAstraQte();
+    return;
+  }
+  // 技能推进 / 冷却与自适应选招
+  if (threeB.activeSkill) {
+    updateAstraSkill(dt);
+  } else {
+    threeB.castPose = Math.max(0, threeB.castPose - dt * 2.4);
+    if (!threeB.pendingQte) {
+      threeB.skillCD -= dt;
+      if (threeB.skillCD <= 0 && astra.state === "walk" && astra.stun <= 0 && !threeB.qte.active) {
+        startAstraSkill(chooseAstraSkill());
+      }
+    }
+  }
+}
+
+function startEnding() {
+  if (ending.active) return;
+  threeB.cine = "done";
+  clearThreeBHostiles();
+  threeB.skillCD = 999;
+  astraAura.visible = false;
+  ui3b.cine(false); ui3b.qte(false); ui3b.fade(false);
+  document.body.classList.remove("cine-3b");
+  if (bossBar) bossBar.style.display = "none";
+  ending.start();
+}
+
 let last = performance.now();
 function frame(now) {
   const realDt = Math.min(0.033, (now - last) / 1000);
   last = now;
-  if (window.STORY_ACTIVE || twoA.entered) { // 开场剧情 / 2A 占位卡显示中，战斗暂停
+  if (window.STORY_ACTIVE) { // 开场剧情显示中，战斗暂停
+    requestAnimationFrame(frame);
+    return;
+  }
+  if (ending.active) { // 尾声独立镜头：梁武锋的菲亚特驶向地平线
+    ending.update(realDt);
+    world.renderer.render(world.scene, world.camera);
     requestAnimationFrame(frame);
     return;
   }
@@ -2094,24 +4337,72 @@ function frame(now) {
 
   st.t += dt;
   if (cut.active) {
-    // 1B 开场过场：Gemini 揍飞 Ernie → 走向豆包/GLM → 回头发现玩家
+    // 1B 开场过场：Gemini 揍飞 Ernie → 走向豆包/GLM → 回头看玩家
     update1BCutscene(dt);
     playerPose(dt);
     P.ghosts.update(realDt);
     updateCamera(realDt);
+    updateShadows();
+    stage3A.update(dt);
+    stage3B.update(dt);
+    world.fx.update(dt);
+    world.renderer.render(world.scene, world.camera);
+    requestAnimationFrame(frame);
+    return;
+  }
+  if (scenePhase === "3B" && threeB.cine) {
+    // 3B 开场电影：Astra 踹飞 Claude → 惊破天觉醒 → 大火球
+    updateThreeBCine(dt, realDt);
+    playerPose(dt);
+    P.ghosts.update(realDt);
+    astra.perf.ghosts.update(realDt);
+    updateCamera(realDt);
+    updateShadows();
+    stage3A.update(dt);
+    stage3B.update(dt);
     world.fx.update(dt);
     world.renderer.render(world.scene, world.camera);
     requestAnimationFrame(frame);
     return;
   }
   updatePlayer(dt);
+  // 无缝切关转场：镜头从上一屏平滑扫到下一屏，玩家自动跑进新场景；期间冻结战斗结算
+  if (stageTrans.active) {
+    updateStagePan(dt);
+    playerPose(dt);
+    enemies.forEach(function (e) {
+      if (!e.ch.root.visible || e.state === "dead" || e.state === "car" || e.state === "fall" || e.state === "getup") return;
+      enemyPose(e, dt);
+    });
+    if (pelicanModel.group.visible) pelicanPose(dt);
+    P.ghosts.update(realDt);
+    enemies.forEach(function (e) { e.perf.ghosts.update(realDt); });
+    updateCamera(realDt);
+    updateShadows();
+    stage3A.update(dt);
+    stage3B.update(dt);
+    world.fx.update(dt);
+    world.renderer.render(world.scene, world.camera);
+    requestAnimationFrame(frame);
+    return;
+  }
   updateEnemies(dt, realDt);
+  updateTraffic2A(dt);
+  update2B(dt);
   updatePelican(dt, realDt);
+  update3A(dt);
+  updateThreeB(dt, realDt);
+  if (ending.active) {
+    ending.update(realDt);
+    world.renderer.render(world.scene, world.camera);
+    requestAnimationFrame(frame);
+    return;
+  }
 
   // 姿态 & 特效
   playerPose(dt);
   enemies.forEach(function (e) {
-    if (e.state === "dead" || e.state === "wait") return;
+    if (e.state === "dead" || e.state === "wait" || e.state === "car" || e.state === "fall" || e.state === "getup") return;
     enemyPose(e, dt);
   });
   pelicanPose(dt);
@@ -2121,19 +4412,15 @@ function frame(now) {
   enemies.forEach(function (e) { e.perf.ghosts.update(realDt); });
 
   updateCamera(realDt);
+  updateShadows();
+  stage3B.update(dt);
   world.fx.update(dt);
   world.renderer.render(world.scene, world.camera);
   requestAnimationFrame(frame);
 }
-// 同一张地图串起：标题页（戈壁滩）→ 开场（公园门口）→ 1A 鹈鹕骑士 → 1B 公园深处（Gemini）→ 2A 入口
+// 同一张地图串起：标题页（戈壁滩）→ 开场（公园门口）→ 1A 鹈鹕骑士 → 1B 公园深处（Gemini）→ 2A 马路 → 2B Roadster 大街
 initMapIntro(world, { playerCh: playerCh, enemies: enemies });
-
-// 通关卡上的「重玩关卡 1」按钮
-const bannerReplayBtn = document.getElementById("bannerReplay");
-if (bannerReplayBtn) bannerReplayBtn.addEventListener("click", function () {
-  const banner = document.getElementById("sceneBanner");
-  if (banner) banner.hidden = true;
-  resetGame();
-});
+window.__GAME_READY = true;
+window.dispatchEvent(new Event("game-ready")); // 通知 loader.js 收起加载进度条
 
 requestAnimationFrame(function (now) { last = now; frame(now); });

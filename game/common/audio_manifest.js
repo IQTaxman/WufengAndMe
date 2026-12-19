@@ -21,12 +21,12 @@ window.AUDIO_PACK = "dadnme";
 
 window.AUDIO_PACKS = {
   dadnme: {
-    label: "原版《狂扁小朋友》（dad'n me）音效 / BGM",
+    label: "原版《狂扁小朋友》打击音效 + 8-bit 循环 BGM",
     base: "./assets/audio/dadnme/",
     bgmVolume: 0.42,
     sfxVolume: 0.75,
     sounds: {
-      bgm: "sound_041.mp3",
+      bgm: "./assets/dadn-me-8bit-loop.ogg", // 相对页面路径：8-bit 循环版 BGM（原 mp3 仍留作 altBgm）
       altBgm: "sound_042.mp3",
       slap: ["sound_033.mp3", "sound_039.mp3", "sound_040.mp3"],
       hit: ["sound_012.mp3", "sound_1988.mp3", "sound_2015.mp3"],
