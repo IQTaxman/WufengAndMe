@@ -31,7 +31,7 @@ body.mode-title #floats, body.mode-intro #floats { display: none !important; }
 #mapUI { position: absolute; inset: 0; z-index: 30; pointer-events: none; font-family: "Microsoft YaHei","PingFang SC",sans-serif; overflow: hidden; }
 #titleScreen { position: absolute; inset: 0; opacity: 1; transition: opacity .38s ease; }
 #titleScreen.hide { opacity: 0; }
-#startBtn { position: absolute; left: 50%; bottom: 8.5%; transform: translateX(-50%) rotate(-1.6deg); pointer-events: auto;
+#startBtn { position: absolute; left: 50%; bottom: 8.5%; transform: translateX(-50%) rotate(-1.6deg); pointer-events: auto; white-space: nowrap;
   font-family: inherit; font-weight: 900; font-size: 34px; letter-spacing: 6px; color: #1b2340; background: #ffdd3c;
   border: 5px solid #1b2340; border-radius: 24px 14px 26px 13px / 14px 24px 13px 26px; padding: 14px 58px 14px 64px;
   box-shadow: 7px 7px 0 #1b2340; cursor: pointer; transition: transform .09s ease, background .12s; }
@@ -39,6 +39,26 @@ body.mode-title #floats, body.mode-intro #floats { display: none !important; }
 #startBtn:active { transform: translateX(-50%) translateY(3px); box-shadow: 3px 3px 0 #1b2340; }
 #titleTip { position: absolute; left: 50%; bottom: 3.2%; transform: translateX(-50%); font-weight: 800; font-size: 16px; letter-spacing: 2px;
   color: #fffdf7; text-shadow: 2px 2px 0 #1b2340, -2px -2px 0 #1b2340, 2px -2px 0 #1b2340, -2px 2px 0 #1b2340; white-space: nowrap; }
+#titleCredits { position: absolute; right: 18px; bottom: 44px; width: 288px; padding: 10px 14px 11px; z-index: 4;
+  background: #fff8dc; border: 3px solid #1b2340; border-radius: 16px 10px 18px 11px / 11px 18px 10px 16px;
+  box-shadow: 5px 5px 0 #1b2340; color: #1b2340; font-weight: 800; font-size: 12.5px; line-height: 1.55;
+  transform: rotate(-1.2deg); pointer-events: auto; text-align: left; }
+#titleScreen.hide #titleCredits { pointer-events: none; }
+#titleCredits .tc-title { display: inline-block; margin: 0 0 4px; padding: 1px 11px 2px; background: #ffdd3c;
+  border: 2px solid #1b2340; border-radius: 999px; font-size: 15px; font-weight: 900; letter-spacing: 2px;
+  box-shadow: 2px 2px 0 #1b2340; }
+#titleCredits .tc-row { white-space: nowrap; }
+#titleCredits b { display: inline-block; min-width: 66px; margin-right: 5px; color: #c0392b; font-weight: 900; }
+#titleCredits a { color: #1f4fa8; font-weight: 900; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; }
+#titleCredits a:hover { color: #d43a2f; }
+@media (max-width: 1023px) {
+  #titleCredits { right: 10px; bottom: calc(8.5% + 98px); width: 252px; padding: 8px 10px 9px; font-size: 10.5px; line-height: 1.45; box-shadow: 4px 4px 0 #1b2340; }
+  #titleCredits .tc-title { font-size: 13px; letter-spacing: 1.5px; margin-bottom: 2px; }
+  #titleCredits b { min-width: 58px; margin-right: 4px; }
+}
+@media (max-width: 480px) {
+  #titleCredits { width: 198px; padding: 7px 9px 8px; font-size: 10px; line-height: 1.4; }
+}
 #introUI { position: absolute; inset: 0; display: none; }
 .s1-btn { position: absolute; font-weight: 800; font-size: 16px; color: #1b2340; background: #fffdf7; border: 4px solid #1b2340;
   border-radius: 16px 10px 18px 9px / 10px 16px 9px 18px; padding: 6px 16px; cursor: pointer; box-shadow: 4px 4px 0 #1b2340;
@@ -140,6 +160,13 @@ export function initMapIntro(world, ctx) {
     '<div id="titleScreen">' +
       '<button id="startBtn">开始游戏 ▶</button>' +
       '<div id="titleTip">梁武锋开着菲亚特，带大肥鱼去儿童公园 · 体素版</div>' +
+      '<aside id="titleCredits" aria-label="借物表">' +
+        '<div class="tc-title">借物表</div>' +
+        '<div class="tc-row"><b>原作</b>狂扁小朋友</div>' +
+        '<div class="tc-row"><b>部分3D模型</b><a href="https://space.bilibili.com/3747560994900534" target="_blank" rel="noopener noreferrer">喵了个猫了个咪了个猫</a></div>' +
+        '<div class="tc-row"><b>AI娘设定</b><a href="https://space.bilibili.com/4168597" target="_blank" rel="noopener noreferrer">ZipZipPipe</a></div>' +
+        '<div class="tc-row"><b>音效 / BGM</b>原版《狂扁小朋友》</div>' +
+      '</aside>' +
     '</div>' +
     '<div id="introUI">' +
       '<div id="introBadge">第 1 幕 · 儿童公园门口</div>' +

@@ -6,6 +6,7 @@
 - 原作：狂扁小朋友
 - 部分3D模型：[喵了个猫了个咪了个猫](https://space.bilibili.com/3747560994900534)
 - AI娘设定：[ZipZipPipe](https://space.bilibili.com/4168597)
+- 音效 / BGM：原版《狂扁小朋友》（dad'n me），临时素材，后续可替换为原创音源
 
 ## 一、狂扁小朋友的核心卖点
 
@@ -69,6 +70,11 @@ python -m http.server 8090 --bind 127.0.0.1
 
 浏览器打开 <http://127.0.0.1:8090/game/index.html>（注意用 http，不要用 https）。three.js 从 npmmirror CDN 加载（`three@0.187.0`），首次打开页面需要联网（海外部署可在 `game/index.html` 的 importmap 换成 jsDelivr / unpkg）。
 
+### 音频素材与替换接口（预留原创替换）
+- 当前打击音效 / BGM 来自原版《狂扁小朋友》（`reference/dad'n me/audio`），已导入到 `game/assets/audio/dadnme/`，随站点部署、不再依赖 `reference/audio`。
+- 逻辑槽位与音源文件映射集中在 `game/common/audio_manifest.js`（`window.AUDIO_PACKS` / `window.AUDIO_PACK`）；`game/common/audio.js` 提供全页单例 `GameAudio`。
+- 未来换原创素材：把文件放进 `game/assets/audio/original/`，在 manifest 里新增 `original` 包并切换 `window.AUDIO_PACK`；或运行时调用 `window.getGameAudio().usePack("original")` / `setSources({ bgm: "...", hit: ["..."] }, { base: "", restart: true })` 局部替换。
+
 ## 五、目录结构
 
 ```
@@ -80,14 +86,15 @@ game/
   map_ext.js         标题页戈壁卷轴拼块与体素标题字「狂扁小模型」
   scene1_models.js   体素菲亚特与梁武锋
   scene1_pelican.js  场景 1A Boss：鹈鹕骑士 + 公园健身自行车体素模型
-  scene1_1b.js       1B / 2A 入口：木牌 + 红白栏杆与「未开放 / 已开放」状态牌（可配置文字）
+  scene1_1b.js       1B / 2A 入口：红白栏杆（不立关卡招牌，解锁后沉入地面）
   scene1_1b_stage.js 场景 1B 布景（草坪/小路延伸、木栅栏、滑梯、长椅、垃圾桶）与轮椅
   scene1_set.js      公园门口布景（幻觉公园招牌、路牌等）
   voxel_kit.js       体素建模与文字贴片工具
   chibi_voxel.js     体素 AI 娘角色
   express.js         程序化表演层（弹簧随动、姿态应用）
   models_data.js     角色体素模型数据（DeepSeek / Gemini / 豆包 / GLM / Ernie / Hydrogen）
-  common/           音频等公共模块
+  common/           音频与公共模块（audio.js 播放器 / audio_manifest.js 音源清单与替换入口）
+  assets/audio/     音频素材（dadnme/ = 原版《狂扁小朋友》打击音效与 BGM）
   cutin/            手绘管线（预留给必杀特写）
 arts/               美术参考与素材
 prototypes/         早期原型

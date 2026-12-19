@@ -215,10 +215,7 @@ refreshPelicanHp();
 // ---------- 1B 场景布景与入口 / 2A 入口 ----------
 buildPark1B(world.parkGroup);
 const gate1B = buildGate1B(world.parkGroup, { x: 5.0, z: Z_MID, zMin: Z_MIN - 0.4, zMax: Z_MAX + 0.35 });
-const gate2A = buildGate1B(world.parkGroup, {
-  x: 11.92, z: Z_MID, zMin: Z_MIN - 0.4, zMax: Z_MAX + 0.35,
-  texts: { title: "2A 入口", sub: "马路 · 下一幕", locked: "锁住了 · 先击倒 Gemini", open: "入口已开放 · 继续向右 →" }
-});
+const gate2A = buildGate1B(world.parkGroup, { x: 11.92, z: Z_MID, zMin: Z_MIN - 0.4, zMax: Z_MAX + 0.35 });
 const oneB = { unlocked: false, entered: false, hintCD: 0 };
 const twoA = { unlocked: false, entered: false, hintCD: 0 };
 let scenePhase = "1A";
