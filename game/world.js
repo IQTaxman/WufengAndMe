@@ -79,15 +79,15 @@ export function createWorld(mount) {
   // 草坪底座（好让远处地平线不露馅）
   const turfMat = new THREE.MeshStandardMaterial({ color: 0xa9e3bf, roughness: 0.92, metalness: 0 });
   // 整张地图的地基底座：戈壁（左）→ 公园门口（中）→ 儿童公园（右）连成一片
-  const base = new THREE.Mesh(new THREE.BoxGeometry(46, 0.56, 16), turfMat);
-  base.position.set(-8, -0.28, -4.0);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(50, 0.56, 22), turfMat);
+  base.position.set(-7, -0.28, -4.6);
   base.receiveShadow = true;
   parkGroup.add(base);
 
-  // 体素草皮：0.5 米一格、微弱明暗变化
+  // 体素草皮：0.5 米一格、微弱明暗变化（向后延伸到远景、向前延伸到前景草地）
   const turfCols = [0xb4e9c8, 0xaee5c2, 0xa9e0bc, 0xb0e7c5, 0xa6dcb9];
   for (let ix = -6; ix <= 14; ix++) {
-    for (let iz = -12; iz <= 6; iz++) {
+    for (let iz = -16; iz <= 11; iz++) {
       const c = turfCols[((ix * 73 + iz * 131 + 700) % 5 + 5) % 5];
       put(ix * 0.5, 0.015, iz * 0.5 - 0.08, 0.49, 0.03, 0.49, c);
     }
@@ -138,10 +138,10 @@ export function createWorld(mount) {
     put(x + 0.17 * s, 0.085 * s, z - 0.02 * s, 0.2 * s, 0.17 * s, 0.2 * s, 0x9fe2b8);
     put(x + 0.02 * s, 0.27 * s, z + 0.02 * s, 0.18 * s, 0.16 * s, 0.18 * s, 0x93dcb0);
   }
-  bush(-2.15, -1.1, 1.05);
-  bush(0.8, -1.15, 0.95);
-  bush(2.35, -0.95, 1.0);
-  bush(-2.25, 1.3, 0.9);
+  bush(-2.15, -1.9, 1.05);
+  bush(0.8, -1.92, 0.95);
+  bush(2.35, -1.85, 1.0);
+  bush(-2.25, 3.25, 0.9);
 
   // 石头
   function rock(x, z, s) {
@@ -182,8 +182,8 @@ export function createWorld(mount) {
     put(x, 1.455, z, 0.2, 0.04, 0.2, 0x3f4c68);
     glowBulbs.push([x, 1.58, z, 0.15, 0.16, 0.15, 0xfff3b0]);
   }
-  lamp(-2.8, -1.15);
-  lamp(2.72, -1.15);
+  lamp(-2.8, -1.9);
+  lamp(2.72, -1.9);
 
   // 自动售货机（-x 后方）
   (function vending(x, z) {
@@ -200,7 +200,7 @@ export function createWorld(mount) {
         put(x + cx, 0.68 - ry * 0.11, z + 0.19, 0.06, 0.078, 0.03, drinks[k++ % 4]);
       }
     }
-  })(-2.15, -1.25);
+  })(-2.15, -1.85);
 
   // 公园长椅（+x 后方）
   (function bench(x, z) {
@@ -208,7 +208,7 @@ export function createWorld(mount) {
     put(x, 0.46, z - 0.12, 0.8, 0.22, 0.05, 0xefcfab);
     put(x - 0.33, 0.13, z, 0.06, 0.26, 0.24, 0xb98d64);
     put(x + 0.33, 0.13, z, 0.06, 0.26, 0.24, 0xb98d64);
-  })(1.95, -1.25);
+  })(1.95, -1.88);
 
   // 木箱一只（+x 草地）
   (function crate(x, z) {
@@ -223,6 +223,74 @@ export function createWorld(mount) {
   // 路灯灯头（自发光）
   const bulbMat = new THREE.MeshStandardMaterial({ color: 0xfff3b0, emissive: 0xffe08a, emissiveIntensity: 1.1, roughness: 0.4 });
   parkGroup.add(makeBatch(glowBulbs, bulbMat, false, false));
+
+  // ---------- 远景层：低矮远山 + 远树列（真 3D 纵深，镜头纵移时与近景自然产生视差）----------
+  const F = [];
+  function putF(x, y, z, sx, sy, sz, c) { F.push([x, y, z, sx, sy, sz, c]); }
+  function farHill(cx, cz, w, h, cMain, cSide) {
+    putF(cx, h * 0.2, cz, w, h * 0.4, 2.8, cMain);
+    putF(cx - w * 0.16, h * 0.46, cz + 0.12, w * 0.56, h * 0.34, 2.4, cSide);
+    putF(cx + w * 0.05, h * 0.72, cz - 0.05, w * 0.36, h * 0.32, 2.1, cMain);
+    putF(cx - w * 0.03, h * 0.93, cz, w * 0.15, h * 0.2, 1.9, cSide);
+  }
+  farHill(-13.2, -8.05, 6.4, 0.95, 0x8fc8ab, 0x99d0b4);
+  farHill(-7.4, -8.55, 6.0, 1.1, 0x88c1a4, 0x92caad);
+  farHill(-1.6, -8.1, 5.8, 0.88, 0x93ccaf, 0x9dd4b8);
+  farHill(4.1, -8.6, 6.2, 1.15, 0x86bfa2, 0x90c8ac);
+  farHill(9.9, -8.05, 6.0, 0.92, 0x8ec7aa, 0x98d0b3);
+  farHill(14.6, -8.55, 5.4, 1.08, 0x89c2a5, 0x93cbae);
+  function farTree(x, z, s) {
+    const t = 0.15 * s, h = 0.62 * s, c = 0.26 * s;
+    putF(x, h * 0.5, z, t, h, t, 0x8f7c69);
+    putF(x - c * 0.72, h + c * 0.25, z, c, c * 0.9, c, 0x78b89b);
+    putF(x + c * 0.72, h + c * 0.25, z, c, c * 0.9, c, 0x74b396);
+    putF(x, h + c * 0.92, z - 0.05, c * 1.14, c * 0.95, c, 0x83c3a6);
+    putF(x, h + c * 1.52, z, c * 0.72, c * 0.75, c * 0.85, 0x8fceb1);
+  }
+  [[-15.2, -6.9, 1.0], [-13.9, -7.35, 0.88], [-12.3, -6.75, 0.96], [-10.7, -7.3, 1.08], [-9.2, -6.85, 0.9],
+   [-7.6, -7.45, 1.05], [-6.05, -6.8, 0.94], [-4.5, -7.35, 1.1], [-2.95, -6.85, 0.86], [-1.35, -7.4, 1.0],
+   [0.3, -6.9, 0.92], [1.95, -7.35, 1.06], [3.6, -6.75, 0.94], [5.2, -7.3, 1.1], [6.8, -6.85, 0.9],
+   [8.45, -7.4, 1.05], [10.05, -6.8, 0.93], [11.65, -7.35, 1.08], [13.25, -6.85, 0.9], [14.85, -7.35, 1.02]]
+    .forEach(function (t) { farTree(t[0], t[1], t[2]); });
+  parkGroup.add(makeBatch(F, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 }), false, false));
+
+  // ---------- 前景层：灌木 / 草丛 / 野花（在可行走带外侧 z≈3.3~3.9，玩家走到前景时从画面底部涌入）----------
+  const foreground = new THREE.Group();
+  foreground.visible = false;
+  parkGroup.add(foreground);
+  const FG = [];
+  function putG(x, y, z, sx, sy, sz, c) { FG.push([x, y, z, sx, sy, sz, c]); }
+  const fgLeaf = [0x5fae7f, 0x6bbb8b, 0x77c697, 0x53a273];
+  const fgGrass = [0x6dbb8d, 0x7bc79a, 0x62b184, 0x86d0a2];
+  const fgPetal = [0xffb3cb, 0xffdf6b, 0xffffff, 0xff9fc4];
+  function fgBush(x, z, s, seed) {
+    const cA = fgLeaf[seed % fgLeaf.length], cB = fgLeaf[(seed + 1) % fgLeaf.length];
+    putG(x, 0.13 * s, z, 0.34 * s, 0.26 * s, 0.26 * s, cA);
+    putG(x - 0.24 * s, 0.09 * s, z + 0.03, 0.26 * s, 0.18 * s, 0.22 * s, cB);
+    putG(x + 0.24 * s, 0.09 * s, z - 0.02, 0.26 * s, 0.18 * s, 0.22 * s, cA);
+    putG(x + 0.02 * s, 0.27 * s, z + 0.01, 0.2 * s, 0.16 * s, 0.18 * s, cB);
+    putG(x - 0.13 * s, 0.25 * s, z + 0.11, 0.07, 0.05, 0.05, fgPetal[seed % fgPetal.length]);
+    putG(x + 0.16 * s, 0.2 * s, z + 0.1, 0.06, 0.05, 0.05, fgPetal[(seed + 2) % fgPetal.length]);
+  }
+  function fgGrassTuft(x, z, s, seed) {
+    for (let i = 0; i < 4; i++) {
+      const ox = (i - 1.5) * 0.055 * s, h = (0.14 + ((seed * 7 + i * 5) % 9) * 0.016) * s;
+      putG(x + ox, 0.015 + h * 0.5, z + ((i % 2) * 0.05 - 0.025), 0.035 * s, h, 0.035 * s, fgGrass[(seed + i) % fgGrass.length]);
+    }
+  }
+  function fgFlower(x, z, c, s) {
+    putG(x, 0.06 * s, z, 0.025 * s, 0.1 * s, 0.025 * s, 0x6dbb8d);
+    putG(x, 0.13 * s, z + 0.005, 0.075 * s, 0.045 * s, 0.075 * s, c);
+  }
+  for (let i = 0; i < 18; i++) {
+    const fx = -14.2 + i * 1.63 + Math.sin(i * 1.7) * 0.38;
+    const fz = 3.35 + ((i * 29) % 5) * 0.09;
+    if (i % 3 === 0) fgBush(fx, fz + 0.08, 0.9 + (i % 2) * 0.15, i);
+    else if (i % 3 === 1) { fgGrassTuft(fx - 0.25, fz, 1.0, i); fgGrassTuft(fx + 0.3, fz + 0.06, 0.9, i + 3); }
+    else { fgGrassTuft(fx - 0.2, fz, 0.9, i); fgFlower(fx + 0.2, fz + 0.04, fgPetal[i % fgPetal.length], 1.0); fgFlower(fx + 0.42, fz - 0.03, fgPetal[(i + 1) % fgPetal.length], 0.85); }
+    if (i % 4 === 2) fgBush(fx + 0.55, fz + 0.1, 0.75, i + 5);
+  }
+  foreground.add(makeBatch(FG, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 }), false, false));
 
   // 方块云
   const C = [];
@@ -441,7 +509,7 @@ export function createWorld(mount) {
   }
 
   return {
-    scene, camera, renderer, resize, project, parkGroup,
+    scene, camera, renderer, resize, project, parkGroup, foreground,
     fx: { spawnStar, spawnDebris, spawnBubble, spawnRing, hitCrates, update: updateFx }
   };
 }

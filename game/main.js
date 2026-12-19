@@ -20,8 +20,10 @@ const FACE_TURN = 0.36;
 const yawFor = (face) => (face > 0 ? 1 : -1) * (Math.PI / 2 - FACE_TURN);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-// 可行走带（米）：马路 + 公园小路接成一条斜面上的走道
-const Z_MIN = -0.85, Z_MAX = 1.15, Z_MID = 0.2;
+// 可行走带（米）：马路 + 公园小路 + 前景草地，纵向范围扩大给镜头跟随/视差留出空间
+const Z_MIN = -1.0, Z_MAX = 2.8, Z_MID = 0.2;
+const Z_MOVE_PX = 330;              // 纵深移动速度（屏幕像素/秒当量，原 248 偏慢）
+const CAM_Z_FOLLOW = 0.45;          // 镜头跟随玩家 Z 的比例（剩余部分由人物自己走，背景反向滚动）
 // 横向范围（p.x / e.x 仍是“屏幕像素”单位，WX() 转成世界米）
 const PLAYER_X_MIN = PX_WX(-7.1), PLAYER_X_MAX = PX_WX(12.35);
 const GATE_LOCK_PX = PX_WX(4.62), ENTER_1B_PX = PX_WX(5.5);
@@ -146,7 +148,42 @@ const glm = makeCastMember({
   mask.position.set(0, 0.27, 0.315);
   glm.ch.head.add(mask);
 })();
-const enemies = [gem, doubao, glm];
+// ---------- Hydrogen：被红气球拖着的超轻浮空中立单位（跳起来才打得到） ----------
+const HOVER_BASE = 0.26, ELEV_JUMP_MIN = 24; // p.jump 阈值（px 当量，约 0.11m 起跳高度）
+const hydrogen = makeCastMember({
+  id: 3, model: "hydrogen", name: "Hydrogen · 中立", kind: "float", ai: "float",
+  x: 10.2, z: 1.05, hp: 3, maxHp: 3, speed: 0, radius: 0.24, atkCD: 1.0,
+  html: 'Hydrogen · 中立 <span class="hp" style="color:#ff5a7a"></span><br><span class="sub" style="color:#6f8cff">气球拖着我飘～</span>'
+});
+hydrogen.floatY = HOVER_BASE; hydrogen.hoverBase = HOVER_BASE; hydrogen.tagMinY = 176;
+function makeHydrogenBalloon() {
+  const group = new THREE.Group();
+  const red = new THREE.MeshStandardMaterial({ color: 0xf0475a, roughness: 0.3, metalness: 0.04 });
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.23, 18, 12), red);
+  ball.castShadow = true;
+  group.add(ball);
+  const knot = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.08, 6), red);
+  knot.position.y = -0.255;
+  group.add(knot);
+  const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.014, 6, 24), whiteMat);
+  ring.position.set(-0.01, 0.02, 0.215);
+  group.add(ring);
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.026, 16), whiteMat);
+  dot.position.set(0.025, 0.015, 0.228);
+  group.add(dot);
+  const pts = [new THREE.Vector3(0, -0.29, 0), new THREE.Vector3(-0.13, -0.55, 0.03), new THREE.Vector3(-0.25, -0.8, 0.04)];
+  const line = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.LineBasicMaterial({ color: 0x7a5cf0, transparent: true, opacity: 0.9 })
+  );
+  group.add(line);
+  return { group: group, ball: ball };
+}
+const hydrogenBalloon = makeHydrogenBalloon();
+hydrogenBalloon.group.visible = false;
+world.scene.add(hydrogenBalloon.group);
+const enemies = [gem, doubao, glm, hydrogen];
 function refreshHp(e) {
   if (!e.hpEl) return;
   let s = "";
@@ -177,9 +214,9 @@ refreshPelicanHp();
 
 // ---------- 1B 场景布景与入口 / 2A 入口 ----------
 buildPark1B(world.parkGroup);
-const gate1B = buildGate1B(world.parkGroup, { x: 5.0, z: Z_MID });
+const gate1B = buildGate1B(world.parkGroup, { x: 5.0, z: Z_MID, zMin: Z_MIN - 0.4, zMax: Z_MAX + 0.35 });
 const gate2A = buildGate1B(world.parkGroup, {
-  x: 11.92, z: Z_MID,
+  x: 11.92, z: Z_MID, zMin: Z_MIN - 0.4, zMax: Z_MAX + 0.35,
   texts: { title: "2A 入口", sub: "马路 · 下一幕", locked: "锁住了 · 先击倒 Gemini", open: "入口已开放 · 继续向右 →" }
 });
 const oneB = { unlocked: false, entered: false, hintCD: 0 };
@@ -260,7 +297,7 @@ function updateCombatHud() {
 // ================= 镜头演出（震屏 / 推拉 / 跟随） =================
 // 斜俯视机位：镜头抬高往下看，地面在画面里呈上窄下宽的斜面（可上下走位）
 const camBase = { x: 0, y: 3.0, z: 6.2, lookY: 0.35, lookZ: Z_MID, fov: 32 };
-const feel = { trauma: 0, punch: 0, camX: -5.54, followX: 0, shakeT: 0 };
+const feel = { trauma: 0, punch: 0, camX: -5.54, camZ: 0, followX: 0, shakeT: 0 };
 function kickCamera(trauma, punch) {
   feel.trauma = Math.min(1.15, feel.trauma + trauma);
   feel.punch = Math.min(1, feel.punch + (punch || 0));
@@ -270,6 +307,7 @@ function updateCamera(realDt) {
   feel.trauma = Math.max(0, feel.trauma - realDt * 2.2);
   feel.punch = Math.max(0, feel.punch - realDt * 4.0);
   let targetCamX;
+  let targetCamZ = 0;
   if (cut.active) {
     targetCamX = cut.camX;
   } else {
@@ -290,8 +328,11 @@ function updateCamera(realDt) {
     const inPark = clamp((pw + 2.4) / 1.4, 0, 1);
     const micro = clamp(WX(cx), -1, 1) * 0.18 * inPark;
     targetCamX = baseCamX + micro;
+    // 纵向视差：镜头只跟一部分 Z，剩下的由玩家在屏内走，近景/远景反向错开
+    targetCamZ = (p.z - Z_MID) * CAM_Z_FOLLOW;
   }
   feel.camX += (targetCamX - feel.camX) * Math.min(1, realDt * 3.2);
+  feel.camZ += (targetCamZ - feel.camZ) * Math.min(1, realDt * 3.2);
   feel.shakeT += realDt;
   const sh = feel.trauma * feel.trauma;
   const tt = feel.shakeT;
@@ -300,8 +341,8 @@ function updateCamera(realDt) {
   const zoom = feel.punch;
   cam.fov = camBase.fov - zoom * 2.8;
   cam.updateProjectionMatrix();
-  cam.position.set(feel.camX + sx, camBase.y + sy - zoom * 0.02, camBase.z - zoom * 0.16);
-  cam.lookAt(feel.camX + sx * 0.4, camBase.lookY + sy * 0.4, camBase.lookZ);
+  cam.position.set(feel.camX + sx, camBase.y + sy - zoom * 0.02, camBase.z + feel.camZ - zoom * 0.16);
+  cam.lookAt(feel.camX + sx * 0.4, camBase.lookY + sy * 0.4, camBase.lookZ + feel.camZ);
 }
 
 // ---------- 输入 ----------
@@ -507,6 +548,7 @@ function tryDomino(e) {
   for (let i = 0; i < enemies.length; i++) {
     const o = enemies[i];
     if (o === e || o.state !== "walk") continue;
+    if (o.floatY > 0.06) continue; // 飘在空中的打不到
     const dx = o.x - e.x;
     if (Math.abs(dx) > 54) continue;
     if (Math.abs((o.z - e.z) * PX_PER_M) > 150) continue; // 不在同一纵深撞不到
@@ -529,12 +571,18 @@ function doHit() {
   const range = strength === 3 ? 235 : 195;
   const zTol = strength === 3 ? 190 : 105; // 纵深容差（像素当量，1 米 = 220）
   const hitXs = [];
+  let elevMiss = null;
   enemies.forEach(function (e) {
     if (e.state !== "walk") return;
     const dx = e.x - p.x;
     if (Math.abs(dx) > range) return;
     if (Math.abs((e.z - p.z) * PX_PER_M) > zTol) return;
     if (dx * p.face < -30 && strength !== 3) return;
+    // 浮空单位：不跳起来打不到
+    if (e.floatY > 0.06 && p.jump < ELEV_JUMP_MIN) {
+      if (!elevMiss) elevMiss = e;
+      return;
+    }
     const dir = dx >= 0 ? 1 : -1;
     if (damageEnemy(e, dir, strength)) hitXs.push(e.x);
   });
@@ -555,6 +603,9 @@ function doHit() {
     audio.sfx("pop");
   }
   const hits = hitXs.length + (pelHit ? 1 : 0);
+  if (hits === 0 && elevMiss) {
+    comicAt("够不着～跳起来打!", elevMiss.x, GROUND - 320, "#6f8cff", 26, elevMiss.z);
+  }
   if (hits > 0) {
     const heavy = strength === 3;
     st.combo += hits;
@@ -627,15 +678,20 @@ function startSkill() {
 }
 
 function doSkillHit() {
-  let hits = 0;
+  let hits = 0, elevMiss = null;
   enemies.forEach(function (e) {
     if (e.state !== "walk") return;
     const dx = e.x - p.x;
     if (Math.abs(dx) > 300) return;
     if (Math.abs((e.z - p.z) * PX_PER_M) > 235) return;
+    if (e.floatY > 0.06 && p.jump < ELEV_JUMP_MIN) {
+      if (!elevMiss) elevMiss = e;
+      return;
+    }
     const dir = dx >= 0 ? 1 : -1;
     if (damageEnemy(e, dir, 3)) hits++;
   });
+  if (hits === 0 && elevMiss) comicAt("够不着～跳起来打!", elevMiss.x, GROUND - 320, "#6f8cff", 26, elevMiss.z);
   if (pel.state === "ride" && Math.abs(pel.x - p.x) <= 330) {
     const dir = pel.x >= p.x ? 1 : -1;
     if (damagePelican(dir, 3)) hits++;
@@ -801,7 +857,7 @@ function playerBlockXZ() {
   for (let it = 0; it < 2; it++) {
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
-      if (e.state !== "walk") continue;
+      if (e.state !== "walk" || e.floatY > 0.06) continue;
       const r = PLAYER_R + (e.radius || 0.27);
       let dx = WX(p.x) - WX(e.x), dz = p.z - e.z, d = Math.hypot(dx, dz);
       if (d < r) {
@@ -840,7 +896,7 @@ function enemyBlockXZ(e) {
     // 不穿其他敌人
     for (let j = 0; j < enemies.length; j++) {
       const o = enemies[j];
-      if (o === e || o.state !== "walk") continue;
+      if (o === e || o.state !== "walk" || o.floatY > 0.06) continue;
       const r = (e.radius || 0.27) + (o.radius || 0.27);
       dx = WX(e.x) - WX(o.x); dz = e.z - o.z; d = Math.hypot(dx, dz);
       if (d < r) {
@@ -871,7 +927,7 @@ function updatePlayer(dt) {
   let target = null, best = 1e9;
   enemies.forEach(function (e) {
     if (e.state !== "walk") return;
-    if (e.kind === "neutral" && e.angerT <= 0) return;
+    if ((e.kind === "neutral" || e.kind === "float") && e.angerT <= 0) return;
     const d = Math.hypot(e.x - p.x, (e.z - p.z) * PX_PER_M);
     if (d < best) { best = d; target = e; }
   });
@@ -917,7 +973,7 @@ function updatePlayer(dt) {
     if (p.skillT <= 0) p.skillT = 0;
   } else if (p.atkT <= 0) {
     if (moveX !== 0) p.x = clamp(p.x + moveX * 310 * dt, xMin, xMax);
-    if (moveZ !== 0) p.z = clamp(p.z + moveZ * 248 * dt * U, Z_MIN, Z_MAX);
+    if (moveZ !== 0) p.z = clamp(p.z + moveZ * Z_MOVE_PX * dt * U, Z_MIN, Z_MAX);
   }
   playerBlockXZ();
   // 撞到未开放的 1B 栏杆：提示先打倒鹈鹕；1B 里撞到 2A 栏杆：提示先击倒 Gemini
@@ -1001,7 +1057,7 @@ function resetEnemyTransforms(e) {
   perf.ghosts.clear(); perf.flash.hide();
 }
 function neutralMood(e, angry) {
-  if (!e.subEl) return;
+  if (e.kind !== "neutral" || !e.subEl) return;
   if (e.id === 1) {
     e.subEl.textContent = angry ? "被惹毛了! 反击!" : "流口水…";
     e.subEl.style.color = angry ? "#e85555" : "#b07a35";
@@ -1066,6 +1122,8 @@ function enter1B() {
   gem.x = PX_WX(7.75); gem.z = 0.42; gem.face = 1; gem.hp = gem.maxHp; gem.state = "cut";
   doubao.x = doubao.homeX; doubao.z = doubao.homeZ; doubao.face = -1; doubao.hp = doubao.maxHp; doubao.state = "walk";
   glm.x = glm.homeX; glm.z = glm.homeZ; glm.face = -1; glm.hp = glm.maxHp; glm.state = "walk";
+  hydrogen.x = hydrogen.homeX; hydrogen.z = hydrogen.homeZ; hydrogen.face = -1; hydrogen.hp = hydrogen.maxHp; hydrogen.state = "walk";
+  hydrogen.floatY = hydrogen.hoverBase;
   enemies.forEach(function (e) {
     resetEnemyTransforms(e);
     e.ch.root.visible = true; e.tag.style.display = "none";
@@ -1155,6 +1213,8 @@ function update1BCutscene(dt) {
   doubao.state = "walk"; glm.state = "walk";
   enemyPose(doubao, dt);
   enemyPose(glm, dt);
+  updateFloatUnit(hydrogen, dt);
+  enemyPose(hydrogen, dt);
   ernieCutPose();
   neutralAmbient(doubao, dt);
   neutralAmbient(glm, dt);
@@ -1238,6 +1298,26 @@ function ernieCutPose() {
   applyPose(ernieCh, pose);
 }
 
+// Hydrogen：被气球拖着在空中轻飘飘地晃，挨打后轻飘飘滑走再被气球拖回原位
+function updateFloatUnit(e, dt) {
+  if (e.state !== "walk") return;
+  if (e.hitT > 0) {
+    e.x += e.kvx * dt;
+    e.kvx *= Math.max(0, 1 - 3.4 * dt);
+    e.z = clamp(e.z + e.kvz * dt, Z_MIN, Z_MAX);
+    e.kvz *= Math.max(0, 1 - 3.4 * dt);
+    e.x = clamp(e.x, CAST_X_MIN, CAST_X_MAX);
+  } else {
+    const tx = e.homeX + Math.sin(st.t * 0.85 + 1.2) * 0.16 * PX_PER_M;
+    const tz = e.homeZ + Math.sin(st.t * 0.62) * 0.06;
+    const k = Math.min(1, dt * 1.6);
+    e.x += (tx - e.x) * k;
+    e.z += (tz - e.z) * k;
+    e.face = -1;
+  }
+  e.floatY = e.hoverBase + Math.sin(st.t * 1.9 + e.id) * 0.05 + Math.sin(st.t * 0.7) * 0.02;
+}
+
 function updateEnemies(dt, realDt) {
   enemies.forEach(function (e) {
     const perf = e.perf, style = e.style;
@@ -1262,7 +1342,9 @@ function updateEnemies(dt, realDt) {
           e.vj = 0;
         }
       }
-      if (e.hitT > 0) {
+      if (e.kind === "float") {
+        updateFloatUnit(e, dt);
+      } else if (e.hitT > 0) {
         e.x += e.kvx * dt;
         e.kvx *= Math.max(0, 1 - 4.2 * dt);
         e.z = clamp(e.z + e.kvz * dt, Z_MIN, Z_MAX);
@@ -1325,7 +1407,7 @@ function updateEnemies(dt, realDt) {
         } else {
           // 中立单位平时待机：被击退后慢慢回到原位
           const dx = e.homeX - e.x, dz = e.homeZ - e.z;
-          if (Math.hypot(WX(dx), dz) > 0.06) {
+          if (Math.hypot(dx * U, dz) > 0.06) {
             e.face = dx >= 0 ? 1 : -1;
             const sp = e.cfg.speed * 0.8;
             e.x += e.face * sp * dt;
@@ -1333,10 +1415,11 @@ function updateEnemies(dt, realDt) {
             e.walkPhase += dt * 8.2 * style.energy;
           } else {
             e.x = e.homeX; e.z = e.homeZ; e.face = -1; e.walkPhase = 0;
+            e.atkWind = 0; e.atkRecover = 0; e.atkHit = false;
           }
         }
       }
-      enemyBlockXZ(e);
+      if (e.kind !== "float") enemyBlockXZ(e);
       if (e.kind === "neutral") neutralAmbient(e, dt);
     } else if (e.state === "ko") {
       e.koT -= dt;
@@ -1368,6 +1451,7 @@ function updateEnemies(dt, realDt) {
         e.state = "dead";
         e.respawn = e.kind === "boss" ? Infinity : 4.5;
         e.ch.root.visible = false; e.tag.style.display = "none";
+        if (e.kind === "float") hydrogenBalloon.group.visible = false;
         perf.ghosts.clear(); perf.flash.hide();
         burstBubbles(e.x, GROUND - 80, 10, e.z);
         burstStars(e.x, GROUND - 180, 6, e.z);
@@ -1380,6 +1464,7 @@ function updateEnemies(dt, realDt) {
         e.x = e.homeX; e.z = e.homeZ; e.face = -1;
         resetEnemyTransforms(e);
         e.hp = e.maxHp; e.popT = 0.26;
+        if (e.kind === "float") e.floatY = e.hoverBase;
         e.ch.root.visible = true; e.tag.style.display = "";
         refreshHp(e);
         neutralMood(e, false);
@@ -1387,7 +1472,7 @@ function updateEnemies(dt, realDt) {
         burstBubbles(e.x, GROUND - 110, 7, e.z);
         burstStars(e.x, GROUND - 170, 5, e.z);
         dustAt(e.x, 5, e.z);
-        comicAt(e.id === 1 ? "豆包又回来了…" : "GLM 又睡着了…", e.x, GROUND - 360, "#7fd3ff", 26, e.z);
+        comicAt(e.kind === "float" ? "气球又把我拖回来啦…" : e.id === 1 ? "豆包又回来了…" : "GLM 又睡着了…", e.x, GROUND - 360, "#7fd3ff", 26, e.z);
       }
     }
   });
@@ -1634,7 +1719,31 @@ function enemyPose(e, dt) {
   let hairT = 0, face = "open", ghost = false;
 
   if (e.state === "walk") {
-    if (e.hitT > 0) {
+    if (e.kind === "float") {
+      // Hydrogen：被气球吊着飘，手脚垂着轻轻晃，长发挥动（面朝镜头偏左展示正面）
+      const hitK = e.hitT > 0 ? e.hitT / 0.55 : 0;
+      yaw = -0.34 + Math.sin(t * 0.65) * 0.16 + Math.sin(t * 17) * 0.18 * hitK;
+      tiltTarget = Math.sin(t * 1.35) * 0.07 + Math.sin(t * 6.5) * 0.012 * (1 + hitK * 6);
+      rigY = Math.sin(t * 2.1) * 0.035;
+      torsoX = -0.04 + hitK * 0.2; torsoY = Math.sin(t * 1.1) * 0.09;
+      armA = -2.35 + Math.sin(t * 1.9) * 0.12; foreA = -0.25; armAz = -0.35;
+      armB = 0.22 + Math.sin(t * 1.7 + 1) * 0.1; foreB = -0.45; armBz = 0.25;
+      legA = 0.28 + Math.sin(t * 1.8) * 0.12; legB = -0.2 - Math.sin(t * 1.8) * 0.1;
+      shinA = 0.45 + Math.sin(t * 1.8) * 0.12; shinB = 0.55;
+      headX = -0.05 + Math.sin(t * 1.3) * 0.04; headY = Math.sin(t * 0.8) * 0.22;
+      tailWag = Math.sin(t * 2.6) * 0.28; tailLift = 0.25;
+      hairT = -0.18 + Math.sin(t * 1.5) * 0.1;
+      face = Math.sin(t * 0.5 + 1) > 0.72 ? "happy" : "open";
+      if (hitK > 0) {
+        face = "tight";
+        armA = -2.6 + Math.sin(t * 24) * 0.35;
+        armB = -1.2 - Math.sin(t * 24) * 0.4;
+        armAz = -0.55; armBz = 0.6;
+        legA = 0.5 + Math.sin(t * 22) * 0.2; legB = -0.4 - Math.sin(t * 22) * 0.2;
+        hairT = -0.32 + Math.sin(t * 18) * 0.12;
+      }
+      ghost = false;
+    } else if (e.hitT > 0) {
       const k = e.hitT / 0.55;
       face = "tight"; ghost = true;
       armA = -1.9 * k + Math.sin(t * 26) * 0.35;
@@ -1678,8 +1787,8 @@ function enemyPose(e, dt) {
       hairT = -0.1 + Math.abs(sw) * 0.08;
     } else if (e.kind === "neutral" && e.angerT <= 0 && e.id === 2) {
       // GLM 戴眼罩站着打瞌睡
-      rigY = Math.sin(t * 1.15) * 0.02;
-      tiltTarget = Math.sin(t * 1.05) * 0.075;
+      rigY = Math.sin(t * 1.15) * 0.012;
+      tiltTarget = Math.sin(t * 1.05) * 0.045;
       torsoX = 0.14 + Math.sin(t * 1.1) * 0.05;
       headX = 0.24; headY = Math.sin(t * 1.15) * 0.08;
       armA = 0.05; armB = 0.05; foreA = -0.15; foreB = -0.15;
@@ -1688,7 +1797,7 @@ function enemyPose(e, dt) {
       face = "open";
     } else if (e.kind === "neutral" && e.angerT <= 0 && e.id === 1) {
       // 豆包呆呆站着流口水
-      tiltTarget = Math.sin(t * 1.4) * 0.03;
+      tiltTarget = Math.sin(t * 1.4) * 0.018;
       armA = 0.12 + Math.sin(t * 2.1) * 0.04; armB = 0.1 - Math.sin(t * 2.1) * 0.04;
       foreA = -0.45; foreB = -0.45;
       headX = 0.08; headY = Math.sin(t * 1.1) * 0.12;
@@ -1700,8 +1809,10 @@ function enemyPose(e, dt) {
     }
     if (e.jump > 0 || e.vj > 0) {
       if (e.vj > 0) { sy *= 1.06; sx *= 0.95; } else { sy *= 0.97; sx *= 1.03; }
-      armA = -1.9; armB = -2.05; armAz = -0.5; armBz = 0.5;
-      legA = -0.4; legB = 0.3; shinA = 0.8; shinB = 0.6;
+      if (e.kind !== "float") {
+        armA = -1.9; armB = -2.05; armAz = -0.5; armBz = 0.5;
+        legA = -0.4; legB = 0.3; shinA = 0.8; shinB = 0.6;
+      }
       face = "open";
     }
   } else if (e.state === "ko") {
@@ -1727,6 +1838,7 @@ function enemyPose(e, dt) {
     scaleMul *= Math.max(0.2, pop);
   }
 
+  if (e.kind === "neutral" && e.angerT <= 0 && e.state === "walk" && e.hitT <= 0 && e.atkRecover <= 0) ghost = false;
   const tilt = e.state === "ko" ? tiltDirect : perf.sTilt.step(tiltTarget, dt);
   const sq = perf.sSquash.step(0, dt);
   const tailY = perf.sTailY.step(tailWag, dt);
@@ -1736,7 +1848,7 @@ function enemyPose(e, dt) {
   const twR = perf.sTwinR.step(Math.sin(t * 2.7 + e.id + 1.2) * 0.2 + 0.1 + tilt * 0.6, dt);
 
   pose.px = WX(e.x);
-  pose.py = GROUND_Y + Math.max(0, e.jump) * U;
+  pose.py = GROUND_Y + (e.floatY || 0) + Math.max(0, e.jump) * U;
   pose.pz = e.z;
   pose.yaw = yaw;
   pose.tiltZ = tilt;
@@ -1762,6 +1874,21 @@ function enemyPose(e, dt) {
   pose.tailR = [twR, 0, 0];
 
   applyPose(e.ch, pose);
+  // Hydrogen 的红气球：挂在手边，跟着身体飘、被拽得晃
+  if (e.kind === "float") {
+    const on = e.state === "walk" && e.ch.root.visible;
+    hydrogenBalloon.group.visible = on;
+    if (on) {
+      const hitK = e.hitT > 0 ? e.hitT / 0.55 : 0;
+      hydrogenBalloon.group.position.set(
+        WX(e.x) + 0.25 + Math.sin(st.t * 1.25) * 0.04,
+        pose.py + 1.3 + Math.sin(st.t * 2.1) * 0.035,
+        e.z + 0.13
+      );
+      hydrogenBalloon.group.rotation.z = -0.17 + Math.sin(st.t * 1.6) * 0.07 + Math.sin(st.t * 7) * 0.03 * (1 + hitK * 4);
+      hydrogenBalloon.group.rotation.y = Math.sin(st.t * 0.8) * 0.16;
+    }
+  }
   // 白闪叠加
   if (e.flash > 0.03) perf.flash.show(pose, Math.min(0.92, e.flash));
   else perf.flash.hide();
@@ -1776,9 +1903,9 @@ function enemyPose(e, dt) {
     e.tag.style.display = "none";
     return pose;
   }
-  const pr = world.project(WX(e.x), e.tagY + Math.max(0, e.jump) * U, e.z);
+  const pr = world.project(WX(e.x), e.tagY + (e.floatY || 0) + Math.max(0, e.jump) * U, e.z);
   const vw = window.innerWidth || 738, vh = window.innerHeight || 431;
-  const halfW = 66, minY = 140;
+  const halfW = 66, minY = e.tagMinY || 140;
   if (pr.x < 20 || pr.x > vw - 20) {
     e.tag.style.display = "none";
   } else {
@@ -1857,6 +1984,7 @@ window.__setFightCastVisible = function (v) {
   pelicanModel.group.visible = v;
   pelTag.style.display = v ? "" : "none";
   ernieSeat.group.visible = false;
+  hydrogenBalloon.group.visible = false;
   if (bossBar) bossBar.style.display = v ? "" : "none";
 };
 
@@ -1875,7 +2003,8 @@ function resetGame() {
   p.hurtCD = 0; p.hurtT = 0; p.regenDelay = 0;
   if (hpPanel) hpPanel.classList.remove("hurt");
   updateHpHud(); updateCombatHud();
-  feel.camX = -5.54;
+  feel.camX = -5.54; feel.camZ = 0;
+  if (world.foreground) world.foreground.visible = true;
   P.sSquash.reset(0); P.sTilt.reset(0); P.sTailY.reset(0); P.sTailX.reset(0); P.sHair.reset(0);
   P.sTwinL.reset(0); P.sTwinR.reset(0);
   P.ghosts.clear(); P.flash.hide();
@@ -1883,15 +2012,18 @@ function resetGame() {
   cut.active = false; cut.t = 0; cut.hit = false; cut.hidden = true;
   cut.camX = 8.35; cut.ernieX = 8.58; cut.ernieZ = 0.36; cut.ernieY = 0; cut.vx = 0; cut.vy = 0; cut.spin = 0; cut.ang = 0;
   ernieSeat.group.visible = false;
+  hydrogenBalloon.group.visible = false;
   ernieSeat.group.position.set(cut.ernieX, GROUND_Y, cut.ernieZ);
   ernieSeat.group.rotation.set(0, 0, 0);
   enemies.forEach(function (e) {
     e.x = e.homeX; e.z = e.homeZ; e.face = -1; e.hp = e.maxHp; e.state = "wait"; e.respawn = 0;
     resetEnemyTransforms(e);
+    if (e.kind === "float") e.floatY = e.hoverBase;
     e.ch.root.visible = false; e.tag.style.display = "none"; e.tag.style.opacity = 1;
     refreshHp(e);
     if (e.kind === "neutral") neutralMood(e, false);
   });
+  hydrogenBalloon.group.visible = false;
   // 场景 1A：鹈鹕骑士重置 + 1B / 2A 入口重新上锁
   pel.x = PEL_START; pel.z = PEL_Z; pel.face = 1; pel.hp = pel.maxHp; pel.state = "ride";
   pel.hitT = 0; pel.phase = 0.6;
@@ -1924,6 +2056,27 @@ window.__warp = function (x, z) {
   p.x = PX_WX(x);
   if (z != null) p.z = clamp(z, Z_MIN, Z_MAX);
   feel.camX = clamp(x + 0.5, CAM_X_MIN, CAM_X_MAX);
+};
+// QA：跳过 1A 直接进 1B 过场/战斗（调试用）
+window.__qa1B = function () {
+  resetGame();
+  oneB.unlocked = true; gate1B.setUnlocked(true);
+  p.x = PX_WX(5.6); p.z = Z_MID;
+  enter1B();
+};
+window.__qaState = function () {
+  return {
+    p: { x: WX(p.x), z: p.z, face: p.face, jump: p.jump, atkT: p.atkT, onGround: p.onGround, ghosts: P.ghosts.activeCount() },
+    gem: { x: WX(gem.x), z: gem.z, hp: gem.hp, state: gem.state },
+    pel: { hp: pel.hp, state: pel.state },
+    oneB: { unlocked: oneB.unlocked, entered: oneB.entered },
+    twoA: { unlocked: twoA.unlocked, entered: twoA.entered },
+    hyd: { x: WX(hydrogen.x), z: hydrogen.z, hp: hydrogen.hp, floatY: hydrogen.floatY, hitT: hydrogen.hitT, state: hydrogen.state, balloon: hydrogenBalloon.group.visible, ghosts: hydrogen.perf.ghosts.activeCount() },
+    enemies: enemies.map(function (e) {
+      return { id: e.id, kind: e.kind, state: e.state, hp: e.hp, x: +WX(e.x).toFixed(2), z: +e.z.toFixed(2), angerT: +(e.angerT || 0).toFixed(2), hitT: +(e.hitT || 0).toFixed(2), ghosts: e.perf.ghosts.activeCount() };
+    }),
+    stage: scenePhase, cut: cut.active, cutT: cut.t, camZ: +feel.camZ.toFixed(3), fg: !!(world.foreground && world.foreground.visible)
+  };
 };
 
 // ================= 主循环 =================

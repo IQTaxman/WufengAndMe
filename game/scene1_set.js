@@ -35,7 +35,7 @@ export function buildGateSet(scene, opts) {
   // 体素草皮（0.5m 格；x 范围与主地图公园草皮、戈壁沙地衔接）
   const turfCols = [0xb4e9c8, 0xaee5c2, 0xa9e0bc, 0xb0e7c5, 0xa6dcb9];
   for (let ix = -15; ix <= 8; ix++) {
-    for (let iz = -14; iz <= 7; iz++) {
+    for (let iz = -16; iz <= 11; iz++) {
       const c = turfCols[((ix * 73 + iz * 131 + 700) % 5 + 5) % 5];
       put(ix * 0.5, 0.015, iz * 0.5, 0.49, 0.03, 0.49, c);
     }
@@ -48,14 +48,9 @@ export function buildGateSet(scene, opts) {
       put(ix * 0.5, 0.045, z, 0.49, 0.05, 0.49, c);
     });
   }
-  // 路沿石（奶白）+ 前景小花
+  // 路沿石（奶白，压低方便跨过去）
   for (let ix = -15; ix <= 8; ix++) {
-    put(ix * 0.5, 0.075, 1.34, 0.48, 0.09, 0.16, ix % 2 ? 0xfff3d9 : 0xf6e8ca);
-  }
-  const flowerCols = [0xff9fc4, 0xffe066, 0xffffff, 0xffb3d1, 0xffd166];
-  for (let i = 0; i < 26; i++) {
-    const fx = -4.4 + ((i * 131) % 88) / 10, fz = 1.72 + ((i * 57) % 9) / 10;
-    put(fx, 0.075, fz, 0.09, 0.1, 0.09, flowerCols[i % 5]);
+    put(ix * 0.5, 0.06, 1.34, 0.48, 0.055, 0.16, ix % 2 ? 0xfff3d9 : 0xf6e8ca);
   }
 
   // ---------- 树 ----------
@@ -89,23 +84,24 @@ export function buildGateSet(scene, opts) {
     put(x + 0.17 * s, 0.085 * s, z - 0.02 * s, 0.2 * s, 0.17 * s, 0.2 * s, 0x9fe2b8);
     put(x + 0.02 * s, 0.27 * s, z + 0.02 * s, 0.18 * s, 0.16 * s, 0.18 * s, 0x93dcb0);
   }
-  bush(-2.35, -1.05, 1.0); bush(-0.92, -1.0, 0.95); bush(2.62, -0.98, 0.95); bush(3.95, -1.05, 0.85);
+  bush(-2.35, -1.9, 1.0); bush(-0.92, -1.92, 0.95); bush(2.62, -1.88, 0.95); bush(3.95, -1.9, 0.85);
   bush(1.1, -2.35, 0.95); bush(2.05, -2.25, 0.9);
 
   // ---------- 白色木栅栏（大门在 x 0.98..2.12 处留口）----------
+  const FENCE_Z = -1.55;
   const FENCE = 0xfff6e2, FENCE_D = 0xe9dcc0;
   function fenceRun(x0, x1) {
     // 横栏
-    put((x0 + x1) / 2, 0.42, -1.22, x1 - x0, 0.07, 0.06, FENCE);
-    put((x0 + x1) / 2, 0.82, -1.22, x1 - x0, 0.07, 0.06, FENCE_D);
+    put((x0 + x1) / 2, 0.42, FENCE_Z, x1 - x0, 0.07, 0.06, FENCE);
+    put((x0 + x1) / 2, 0.82, FENCE_Z, x1 - x0, 0.07, 0.06, FENCE_D);
     // 竖向尖桩
     for (let x = x0 + 0.1; x <= x1 - 0.08; x += 0.2) {
-      put(x, 0.52, -1.22, 0.085, 0.92, 0.05, FENCE);
+      put(x, 0.52, FENCE_Z, 0.085, 0.92, 0.05, FENCE);
     }
     // 立柱
     for (let x = x0; x <= x1 + 0.02; x += (x1 - x0)) {
-      put(x, 0.62, -1.22, 0.13, 1.28, 0.13, 0xf3e4c6);
-      put(x, 1.28, -1.22, 0.17, 0.08, 0.17, 0xe3c9a0);
+      put(x, 0.62, FENCE_Z, 0.13, 1.28, 0.13, 0xf3e4c6);
+      put(x, 1.28, FENCE_Z, 0.17, 0.08, 0.17, 0xe3c9a0);
     }
   }
   fenceRun(-4.9, 0.94);
@@ -113,15 +109,16 @@ export function buildGateSet(scene, opts) {
 
   // ---------- 公园大门（木牌坊 + 儿童公园匾额）----------
   const WOOD = 0xc79a6b, WOOD_D = 0xb5793f, WOOD_L = 0xd9b07f;
-  put(0.98, 0.92, -1.28, 0.17, 1.84, 0.17, WOOD);
-  put(0.98, 1.88, -1.28, 0.22, 0.1, 0.22, WOOD_D);
-  put(2.12, 0.92, -1.28, 0.17, 1.84, 0.17, WOOD);
-  put(2.12, 1.88, -1.28, 0.22, 0.1, 0.22, WOOD_D);
-  put(1.55, 1.86, -1.28, 1.72, 0.15, 0.15, WOOD_L);
-  put(1.55, 1.96, -1.28, 1.4, 0.07, 0.13, WOOD_D);
+  const GATE_Z = FENCE_Z - 0.06;
+  put(0.98, 0.92, GATE_Z, 0.17, 1.84, 0.17, WOOD);
+  put(0.98, 1.88, GATE_Z, 0.22, 0.1, 0.22, WOOD_D);
+  put(2.12, 0.92, GATE_Z, 0.17, 1.84, 0.17, WOOD);
+  put(2.12, 1.88, GATE_Z, 0.22, 0.1, 0.22, WOOD_D);
+  put(1.55, 1.86, GATE_Z, 1.72, 0.15, 0.15, WOOD_L);
+  put(1.55, 1.96, GATE_Z, 1.4, 0.07, 0.13, WOOD_D);
   // 门匾（微微歪一点）
   const board = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.42, 0.07), new THREE.MeshStandardMaterial({ color: 0xfff3d6, roughness: 0.85 }));
-  board.position.set(1.55, 2.28, -1.28);
+  board.position.set(1.55, 2.28, GATE_Z);
   board.rotation.z = -0.035;
   board.castShadow = true;
   grp.add(board);
@@ -129,16 +126,16 @@ export function buildGateSet(scene, opts) {
     cw: 640, ch: 200, bg: "#fff3d6", border: "#b5793f", borderW: 12,
     lines: [{ t: "儿童公园", size: 104, color: "#c0392b", stroke: "#ffffff", strokeW: 12 }]
   });
-  signTex.position.set(1.55, 2.28, -1.24);
+  signTex.position.set(1.55, 2.28, GATE_Z + 0.04);
   signTex.rotation.z = -0.035;
   grp.add(signTex);
   // 门内小路 + 迎宾小树丛
   for (let iz = 0; iz < 5; iz++) {
-    put(1.55, 0.035, -1.55 - iz * 0.42, 0.74, 0.04, 0.4, iz % 2 ? 0xffe2b6 : 0xffecce);
+    put(1.55, 0.035, FENCE_Z - 0.33 - iz * 0.42, 0.74, 0.04, 0.4, iz % 2 ? 0xffe2b6 : 0xffecce);
   }
   // 门柱灯笼
-  put(0.98, 1.62, -1.18, 0.11, 0.16, 0.11, 0xff8f7a);
-  put(2.12, 1.62, -1.18, 0.11, 0.16, 0.11, 0xff8f7a);
+  put(0.98, 1.62, FENCE_Z + 0.04, 0.11, 0.16, 0.11, 0xff8f7a);
+  put(2.12, 1.62, FENCE_Z + 0.04, 0.11, 0.16, 0.11, 0xff8f7a);
 
   // ---------- 左侧粉色小楼 ----------
   const PINK = 0xf7b3d0, PINK_D = 0xe79cc0, PINK_L = 0xffd0e2;
@@ -175,7 +172,7 @@ export function buildGateSet(scene, opts) {
   put(3.45, 2.55, -2.66, 0.12, 0.12, 0.04, 0x7ab8e8);
 
   // ---------- 紫色三角牌（车）----------
-  put(0.48, 0.82, -0.86, 0.055, 1.64, 0.055, 0x3d4254);
+  put(0.48, 0.82, -1.38, 0.055, 1.64, 0.055, 0x3d4254);
   const triCv = document.createElement("canvas");
   triCv.width = 256; triCv.height = 256;
   const tg = triCv.getContext("2d");
@@ -198,7 +195,7 @@ export function buildGateSet(scene, opts) {
   const triTex = new THREE.CanvasTexture(triCv);
   triTex.colorSpace = THREE.SRGBColorSpace;
   const tri = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.56), new THREE.MeshBasicMaterial({ map: triTex, transparent: true, side: THREE.DoubleSide }));
-  tri.position.set(0.48, 1.55, -0.82);
+  tri.position.set(0.48, 1.55, -1.34);
   tri.rotation.z = 0.05;
   grp.add(tri);
 

@@ -25,6 +25,8 @@ function makeBatch(boxes, material, castShadow, receiveShadow) {
 export function buildGate1B(parent, opts) {
   opts = opts || {};
   const OX = opts.x || 0, OZ = opts.z || 0;
+  const ZA = opts.zMin != null ? opts.zMin : -1.6;
+  const ZB = opts.zMax != null ? opts.zMax : 1.26;
   const TX = Object.assign({
     title: "1B 入口",
     sub: "儿童公园 · 下一幕",
@@ -40,10 +42,10 @@ export function buildGate1B(parent, opts) {
   function put(x, y, z, sx, sy, sz, c) { B.push([x, y, z, sx, sy, sz, c]); }
 
   // 栏杆两侧短柱（远侧柱藏在木牌后面，避免挡住状态牌；近侧柱在走道前沿）
-  put(0, 0.4, -1.6, 0.2, 0.8, 0.2, WOOD_D);
-  put(0, 0.84, -1.6, 0.28, 0.1, 0.28, WOOD_L);
-  put(0, 0.4, 1.26, 0.2, 0.8, 0.2, WOOD_D);
-  put(0, 0.84, 1.26, 0.28, 0.1, 0.28, WOOD_L);
+  put(0, 0.4, ZA, 0.2, 0.8, 0.2, WOOD_D);
+  put(0, 0.84, ZA, 0.28, 0.1, 0.28, WOOD_L);
+  put(0, 0.4, ZB, 0.2, 0.8, 0.2, WOOD_D);
+  put(0, 0.84, ZB, 0.28, 0.1, 0.28, WOOD_L);
 
   // 远侧木牌（面向镜头）：两根立柱 + 牌板背板
   // 整体压低 0.30m，让「1B 入口」主标题落在顶部 Boss 血条下方，不被 HUD 挡住
@@ -94,15 +96,18 @@ export function buildGate1B(parent, opts) {
   const RB = [];
   function bar(x, y, z, sx, sy, sz, c) { RB.push([x, y, z, sx, sy, sz, c]); }
   const RED_C = 0xef5350, CREAM = 0xfff6e2, DARK_C = 0x3d2f28;
-  // 上下两道横杆：红白相间（从木牌后一直连到近侧柱）
+  // 上下两道横杆：红白相间（横跨整条可行走纵深，一直到近侧柱）
+  const railZ0 = ZA + 0.08, railZ1 = ZB - 0.08;
+  const railN = Math.max(4, Math.ceil((railZ1 - railZ0) / 0.3));
+  const railStep = (railZ1 - railZ0) / railN;
   [0.28, 0.64].forEach(function (y) {
-    for (let i = 0; i < 10; i++) {
-      bar(0, y, -1.5 + i * 0.3, 0.13, 0.14, 0.28, i % 2 ? CREAM : RED_C);
+    for (let i = 0; i < railN; i++) {
+      bar(0, y, railZ0 + (i + 0.5) * railStep, 0.13, 0.14, railStep + 0.02, i % 2 ? CREAM : RED_C);
     }
   });
   // 竖栅栏
-  for (let i = 0; i < 10; i++) {
-    bar(0, 0.44, -1.5 + i * 0.3, 0.09, 0.62, 0.09, i % 2 ? CREAM : 0xffe9c8);
+  for (let i = 0; i < railN; i++) {
+    bar(0, 0.44, railZ0 + (i + 0.5) * railStep, 0.09, 0.62, 0.09, i % 2 ? CREAM : 0xffe9c8);
   }
   // 中间小锁牌
   bar(0.1, 0.46, 0, 0.07, 0.26, 0.26, 0xffd83d);

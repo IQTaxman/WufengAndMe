@@ -41,6 +41,12 @@ export const STYLES = {
     tailK: 52, tailD: 7.4, hairK: 40, hairD: 6.6,
     ghost: 0x9fc6ff,
     words: { hit: ["哎呀!", "啪!", "别揍我!", "啵!"], heavy: ["咕噜噜!", "飞咯!"], ko: ["我还在轮椅上啊!", "飞咯!", "啪叽!"] }
+  },
+  hydrogen: {
+    bounce: 0.8, squish: 0.9, weight: 0.52, energy: 1.0, spin: 0.9,
+    tailK: 32, tailD: 5.8, hairK: 26, hairD: 5.4,
+    ghost: 0xbfd1ff,
+    words: { hit: ["诶?", "轻飘飘…", "啵!", "气球别跑!"], heavy: ["飘走了!", "咕噜噜…"], ko: ["气球带着我飞啦!", "飘走咯…"] }
   }
 };
 
@@ -165,6 +171,11 @@ export function createGhostPool(ch, colorHex, scene, count) {
         items[i].life = 0;
         items[i].clone.ch.root.visible = false;
       }
+    },
+    activeCount: function () {
+      let n = 0;
+      for (let i = 0; i < items.length; i++) if (items[i].life > 0) n++;
+      return n;
     }
   };
 }

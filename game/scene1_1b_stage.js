@@ -28,7 +28,7 @@ export function buildPark1B(parent) {
   // 草坪延伸（衔接 world.js 里 ix≤14 的草皮）
   const turfCols = [0xb4e9c8, 0xaee5c2, 0xa9e0bc, 0xb0e7c5, 0xa6dcb9];
   for (let ix = 15; ix <= 28; ix++) {
-    for (let iz = -12; iz <= 6; iz++) {
+    for (let iz = -16; iz <= 11; iz++) {
       const c = turfCols[((ix * 73 + iz * 131 + 700) % 5 + 5) % 5];
       put(ix * 0.5, 0.015, iz * 0.5 - 0.08, 0.49, 0.03, 0.49, c);
     }
@@ -78,14 +78,14 @@ export function buildPark1B(parent) {
   put(SLX + 1.42, 0.1, SLZ, 0.2, 0.18, 0.44, 0xffc93c);
 
   // 长椅（GLM 后面）
-  const BX = 10.85, BZ = -1.14;
+  const BX = 10.85, BZ = -1.30;
   put(BX, 0.28, BZ, 0.94, 0.07, 0.3, 0xe8c49a);
   put(BX, 0.49, BZ - 0.14, 0.94, 0.26, 0.06, 0xefcfab);
   put(BX - 0.38, 0.14, BZ, 0.07, 0.28, 0.26, 0xb98d64);
   put(BX + 0.38, 0.14, BZ, 0.07, 0.28, 0.26, 0xb98d64);
 
-  // 垃圾桶（走道前沿，参考构图右下）
-  const TX = 9.48, TZ = 1.62;
+  // 垃圾桶（前景草地右侧，靠近镜头形成层次）
+  const TX = 12.55, TZ = 3.3;
   put(TX, 0.26, TZ, 0.36, 0.48, 0.36, 0x4fae86);
   put(TX, 0.13, TZ, 0.33, 0.06, 0.33, 0x3f9874);
   put(TX, 0.53, TZ, 0.41, 0.08, 0.41, 0x6fc59f);
@@ -101,7 +101,7 @@ export function buildPark1B(parent) {
   }
   bush(8.6, -1.48, 1.0);
   bush(12.9, -1.42, 1.1);
-  bush(11.7, 1.42, 0.9);
+  bush(11.7, 3.22, 0.9);
   const petals = [0xffb7d0, 0xffe28a, 0xa9dcff, 0xf0c8ff, 0xffffff];
   function flower(x, z, c) {
     put(x, 0.08, z, 0.028, 0.11, 0.028, 0x7fcf9c);

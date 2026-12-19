@@ -225,6 +225,7 @@ export function initMapIntro(world, ctx) {
     S.arriveW = Math.max(6, TITLE_CAM.x + halfW + 0.8 - PARK_LEFT);
     gateSet.group.visible = true;
     world.parkGroup.visible = true;
+    if (world.foreground) world.foreground.visible = false;
     applyParkOffset(S.arriveW);
   }
 
@@ -311,6 +312,7 @@ export function initMapIntro(world, ctx) {
     // 布景：只显示戈壁卷轴 + 标题文字
     gateSet.group.visible = false;
     world.parkGroup.visible = false;
+    if (world.foreground) world.foreground.visible = false;
     applyParkOffset(0);
     mapExt.setGobiClipX(null);
     mapExt.titleGroup.position.x = TITLE_CAM.x;
