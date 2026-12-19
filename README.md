@@ -91,3 +91,19 @@ SCENES.md           剧本/场景说明
 
 - 已转正：标题页、Intro、儿童公园场景 1 的完整串联与战斗循环、自动演示、体素角色与程序化表演/打击感系统。
 - 场景 1 的地图与流程会继续按 [SCENES.md](SCENES.md) 迭代补充。
+## 七、部署到 GitHub Pages
+
+本项目是纯静态、零构建站点，可直接托管到 GitHub Pages。
+
+**部署范围**：仅部署首页与 `game/` 正式版。`.gitignore` 已忽略 `arts/`、`reference/`、`prototypes/`，这些目录不会进入仓库，也就不会被发布（因此部署版没有原版 SWF 与 `reference/audio` 音频，游戏会静音运行，属正常表现）。
+
+**首次启用**：
+1. 把仓库推送到 GitHub 的 `main` 分支。
+2. 打开仓库 `Settings → Pages → Build and deployment → Source`，选择 **GitHub Actions**。
+3. 工作流 [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) 会在每次推送到 `main`（或手动触发）时自动发布。
+
+**访问地址**：`https://<用户名>.github.io/<仓库名>/`
+
+说明：
+- 站点全部使用相对路径（importmap、`./vendor/three.module.js` 等），支持 `<用户名>.github.io/<仓库名>/` 子路径部署，无需改代码。
+- 发布产物由 `git archive` 生成，天然只包含被 git 跟踪的文件，并附带 `.nojekyll`。
