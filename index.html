@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>狂扁小模型</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    display: flex; align-items: center; justify-content: center;
+    min-height: 100vh; padding: 24px;
+    background: linear-gradient(180deg, #d7f0ff 0%, #a8dcff 45%, #cdf4e0 100%);
+    font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    color: #1b2340;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none;
+    background-image: radial-gradient(rgba(255, 255, 255, .55) 2px, transparent 2px);
+    background-size: 26px 26px; opacity: .5;
+  }
+  .box {
+    position: relative; width: min(560px, 100%);
+    background: #fff; border: 4px solid #1b2340; border-radius: 24px;
+    padding: 30px 34px 26px; box-shadow: 0 10px 0 #1b2340;
+    text-align: center;
+  }
+  .mini {
+    display: inline-block; background: #ffd84d; border: 3px solid #1b2340;
+    border-radius: 999px; padding: 4px 14px; font-weight: 800; font-size: 14px;
+    box-shadow: 0 3px 0 #1b2340;
+  }
+  h1 { margin: 14px 0 6px; font-size: 34px; letter-spacing: 2px; }
+  p { margin: 0 0 22px; font-size: 14px; line-height: 1.7; opacity: .78; font-weight: 600; }
+  .links { display: flex; flex-direction: column; gap: 12px; }
+  a.btn {
+    display: block; text-decoration: none; color: #1b2340; font-weight: 800;
+    border: 3px solid #1b2340; border-radius: 14px; padding: 12px 16px;
+    box-shadow: 0 4px 0 #1b2340; background: #fff; transition: transform .06s, box-shadow .06s, background .15s;
+  }
+  a.btn.primary { background: #ffe066; font-size: 18px; }
+  a.btn:hover { background: #fff6c9; }
+  a.btn.primary:hover { background: #ffec99; }
+  a.btn:active { transform: translateY(4px); box-shadow: 0 0 0 #1b2340; }
+  .credit { margin: 20px 0 0; font-size: 12px; opacity: .62; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <span class="mini">体素 · 米制 · 轻松诙谐</span>
+    <h1>狂扁小模型</h1>
+    <p>公园整蛊：DeepSeek 蓝鲸女仆摆尾三连，把 小 Gemini 和 Sol 送上天。<br>玩法、音乐与音效心领神会自《狂扁小朋友》。</p>
+    <div class="links">
+      <a class="btn primary" href="./game/index.html">开始游戏（正式版 v0.1）</a>
+      <a class="btn" href="./prototypes/index.html">原型样张（SVG / 低模 / 体素 / 混合 / 2D 分件）</a>
+      <a class="btn" href="./reference/swf-player.html">原版 SWF（Ruffle 本地运行）</a>
+    </div>
+    <p class="credit">体素角色模型来自 meow-ai-arena / soccer-train（MIT）：角色形象设计参考 小叶子XIYZ（B 站），美术和制作 喵了个猫了个咪了个猫。</p>
+  </div>
+</body>
+</html>
