@@ -210,6 +210,17 @@ export function buildMapExt(scene, opts) {
   }
   gobiRoot.visible = false;
 
+  // 转场裁剪平面：戈壁在公园左侧被切开，避免和滑入的公园重叠；constant 为世界 x 上限
+  const clipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 1e6);
+  gobiRoot.traverse(function (o) {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    mats.forEach(function (m) {
+      m.clippingPlanes = [clipPlane];
+      m.clipShadows = true;
+    });
+  });
+
   // ---------- 巨大的体素标题文字「狂扁小模型」----------
   const titleGroup = new THREE.Group();
   const vt = buildVoxelText("狂扁小模型", 0.078, 176, 13);
@@ -233,6 +244,8 @@ export function buildMapExt(scene, opts) {
     titleWidth: vt.userData.w,
     setTitleVisible: function (v) { titleGroup.visible = v; },
     setGobiVisible: function (v) { gobiRoot.visible = v; },
+    // 设置戈壁只保留 x <= clipX 的部分；传 null 取消裁剪
+    setGobiClipX: function (x) { clipPlane.constant = x == null ? 1e6 : x; },
     // 标题页每帧调用：卷轴整体向左滚动 + 标题漂浮
     updateTitle: function (t, dt, speed) {
       const dx = (speed || 2.4) * dt;

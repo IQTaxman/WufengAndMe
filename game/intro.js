@@ -11,22 +11,23 @@ const CAR_PARK = GX - 0.78;            // 车停在门口的位置（标题页�
 const LAND = new THREE.Vector3(GX + 1.46, 0.075, 1.1); // 下车落点（车头右前方路面）
 const FISH_SEAT = new THREE.Vector3(-0.56, 0.06, 0.05);
 const LIANG_SEAT = new THREE.Vector3(0.1, 0.3, -0.1);
+// 公园布景（gateSet）草皮最左缘的局部坐标 → 世界 x（转场时戈壁在它左边被裁掉）
+const PARK_LEFT_LOCAL = -7.75;
+const PARK_LEFT = GX + PARK_LEFT_LOCAL;
+const ARRIVE_V0 = 2.5;                 // 衔接标题页戈壁滚动速度（m/s）
+const ARRIVE_T = 1.6;                  // 戈壁→公园滑入时长（秒）
+const SETTLE_T = 0.45;                 // 停稳后到下车前的缓冲（秒）
 
 // 标题页和 Intro 共用同一机位（车的位置/大小完全一致）
 const TITLE_CAM = { x: GX + 0.35, y: 1.95, z: 7.9, lx: GX + 0.35, ly: 1.0, lz: 0.4, fov: 33 };
 const GATE_CAM = TITLE_CAM;
-// 交给主游戏时的机位（与 main.js 的相机跟随公式一致：pw=-6.04 → camX=-5.54）
-const GAME_CAM_GATE = { x: LAND.x + 0.5, y: 1.81, z: 5.68, lx: LAND.x + 0.5, ly: 0.98, lz: 0, fov: 32 };
+// 交给主游戏时的机位（与 main.js 的斜俯视跟随相机一致：pw=-6.04 → camX=-5.54）
+const GAME_CAM_GATE = { x: LAND.x + 0.5, y: 3.0, z: 6.2, lx: LAND.x + 0.5, ly: 0.35, lz: 0.2, fov: 32 };
 
 const style = document.createElement("style");
 style.textContent = `
-body.mode-title header.hud, body.mode-intro header.hud,
-body.mode-title footer.controls, body.mode-intro footer.controls { display: none !important; }
-body.mode-title #floats, body.mode-intro #floats,
-body.mode-title .toast, body.mode-intro .toast { display: none !important; }
-body.mode-title #app, body.mode-intro #app { position: fixed !important; inset: 0 !important; width: 100vw; height: 100vh; max-width: none !important; padding: 0 !important; gap: 0 !important; display: flex; align-items: stretch; justify-content: flex-start; overflow: hidden; }
-body.mode-title .stage-wrap, body.mode-intro .stage-wrap { width: 100vw; height: 100vh; display: block; }
-body.mode-title #stage, body.mode-intro #stage { width: 100vw !important; height: 100vh !important; max-width: none !important; aspect-ratio: auto !important; border: none !important; border-radius: 0 !important; box-shadow: none !important; }
+body.mode-title .game-hud, body.mode-intro .game-hud { display: none !important; }
+body.mode-title #floats, body.mode-intro #floats { display: none !important; }
 #mapUI { position: absolute; inset: 0; z-index: 30; pointer-events: none; font-family: "Microsoft YaHei","PingFang SC",sans-serif; overflow: hidden; }
 #titleScreen { position: absolute; inset: 0; opacity: 1; transition: opacity .38s ease; }
 #titleScreen.hide { opacity: 0; }
@@ -48,7 +49,6 @@ body.mode-title #stage, body.mode-intro #stage { width: 100vw !important; height
 #introBadge { position: absolute; top: 18px; left: 22px; color: #1b2340; background: #bfeaff; border: 3px solid #1b2340;
   border-radius: 12px 8px 14px 7px / 8px 12px 7px 14px; padding: 4px 14px; font-weight: 900; font-size: 16px;
   transform: rotate(-1.5deg); box-shadow: 3px 3px 0 #1b2340; }
-#mapFlash { position: absolute; inset: 0; z-index: 40; background: #fff8e6; opacity: 0; pointer-events: none; transition: opacity .16s ease; }
 `;
 document.head.appendChild(style);
 
@@ -64,6 +64,7 @@ export function initMapIntro(world, ctx) {
   const audio = new window.GameAudio();
   const origFog = scene.fog;
   const introFog = new THREE.Fog(0xe6f6ff, 12, 42);
+  world.renderer.localClippingEnabled = true; // 戈壁转场裁剪用
 
   const gateSet = buildGateSet(scene, { x: GX });
   const mapExt = buildMapExt(scene, { camX: TITLE_CAM.x, titleY: 2.98, titleZ: -3.6 });
@@ -143,19 +144,17 @@ export function initMapIntro(world, ctx) {
     '<div id="introUI">' +
       '<div id="introBadge">第 1 幕 · 儿童公园门口</div>' +
       '<button id="introSkip" class="s1-btn">跳过 ▶</button>' +
-    '</div>' +
-    '<div id="mapFlash"></div>';
+    '</div>';
   stage.appendChild(ui);
   const titleScreen = ui.querySelector("#titleScreen");
   const startBtn = ui.querySelector("#startBtn");
   const introUI = ui.querySelector("#introUI");
   const btnSkip = ui.querySelector("#introSkip");
-  const flashEl = ui.querySelector("#mapFlash");
 
   // ---------- 状态 ----------
   const S = {
     active: false, mode: "title", t: 0, modeT: 0,
-    carX: CAR_PARK, settleT: 0, shake: 0, last: 0, swapped: false,
+    carX: CAR_PARK, settleT: 0, shake: 0, last: 0, arrived: false, arriveW: 0,
     hopFrom: new THREE.Vector3(), hopK: 0, hopDone: false, landT: 0
   };
 
@@ -198,30 +197,35 @@ export function initMapIntro(world, ctx) {
     playerCh.setFace(face || "open");
   }
 
+  // 公园整体位移（戈壁不是闪白切走，而是继续向左滚，公园从画面右边滑进来）
+  function applyParkOffset(offset) {
+    gateSet.group.position.x = GX + offset;
+    world.parkGroup.position.x = offset;
+    mapExt.setGobiClipX(PARK_LEFT + offset);
+  }
+  // 进度曲线：起点速度 = 标题页戈壁滚动速度，终点速度 = 0（三次 Hermite）
+  function arriveCurve(u, c) {
+    const a = c - 2, b = 3 - 2 * c;
+    return {
+      p: ((a * u + b) * u + c) * u,
+      dp: (3 * a * u + 2 * b) * u + c
+    };
+  }
+
   function startGame() {
     if (!S.active || S.mode !== "title") return;
     audio.unlock(); audio.sfx("pop");
-    S.mode = "arrive"; S.modeT = 0; S.swapped = false;
+    S.mode = "arrive"; S.modeT = 0; S.arrived = false; S.carX = CAR_PARK;
     titleScreen.classList.add("hide");
-    flashEl.style.opacity = "1";
     introUI.style.display = "block";
     setBodyMode("mode-intro");
     btnSkip.style.display = "";
-  }
-
-  function swapToGate() {
-    // 戈壁卷轴 → 公园门口：车保持同一屏幕位置，只是布景切换
-    mapExt.setGobiVisible(false);
-    mapExt.setTitleVisible(false);
+    // 公园先摆在画面右侧外，随滚动一起向左滑入
+    const halfW = Math.tan(THREE.MathUtils.degToRad(TITLE_CAM.fov / 2)) * TITLE_CAM.z * camera.aspect;
+    S.arriveW = Math.max(6, TITLE_CAM.x + halfW + 0.8 - PARK_LEFT);
     gateSet.group.visible = true;
     world.parkGroup.visible = true;
-    S.carX = CAR_PARK;
-    S.settleT = 0;
-    S.shake = 0.45;
-    audio.sfx("stun");
-    for (let i = 0; i < 5; i++) spawnPuff(CAR_PARK - 1.2 + i * 0.4, CAR_Y + 0.08, CAR_Z + 0.55, (i - 2) * 0.3, 0.35, 0.2, 0.11, 0xf1ead8);
-    flashEl.style.opacity = "0";
-    S.swapped = true;
+    applyParkOffset(S.arriveW);
   }
 
   function startHop() {
@@ -273,11 +277,13 @@ export function initMapIntro(world, ctx) {
     placePlayerAtGate();
     carGroup.visible = false;
     glint.scale.setScalar(0.001);
+    applyParkOffset(0);
+    mapExt.setGobiClipX(null);
+    mapExt.titleGroup.position.x = TITLE_CAM.x;
     mapExt.setGobiVisible(false);
     mapExt.setTitleVisible(false);
     gateSet.group.visible = true;
     world.parkGroup.visible = true;
-    flashEl.style.opacity = "0";
     titleScreen.style.display = "none";
     introUI.style.display = "none";
     scene.fog = origFog;
@@ -305,17 +311,19 @@ export function initMapIntro(world, ctx) {
     // 布景：只显示戈壁卷轴 + 标题文字
     gateSet.group.visible = false;
     world.parkGroup.visible = false;
+    applyParkOffset(0);
+    mapExt.setGobiClipX(null);
+    mapExt.titleGroup.position.x = TITLE_CAM.x;
     mapExt.setGobiVisible(true);
     mapExt.setTitleVisible(true);
     S.mode = "title"; S.t = 0; S.modeT = 0;
-    S.settleT = 0; S.shake = 0; S.swapped = false;
+    S.settleT = 0; S.shake = 0; S.arrived = false; S.arriveW = 0;
     S.hopK = 0; S.hopDone = false; S.landT = 0;
     leaveCarHidden = false;
     puffs.forEach(function (p) { p.life = -1; p.m.visible = false; });
     titleScreen.style.display = "";
     titleScreen.classList.remove("hide");
     introUI.style.display = "none";
-    flashEl.style.opacity = "0";
     scene.fog = introFog;
     setBodyMode("mode-title");
     setCam(TITLE_CAM);
@@ -360,14 +368,43 @@ export function initMapIntro(world, ctx) {
   }
 
   function updateArrive(dt) {
-    if (!S.swapped && S.modeT >= 0.13) swapToGate();
-    if (S.swapped) {
-      S.settleT += dt;
-      const settle = 0.05 * Math.exp(-S.settleT * 5.5) * Math.sin(S.settleT * 19);
-      const bounce = 1.8 * Math.exp(-S.settleT * 6.5) * Math.sin(S.settleT * 21);
-      carGroup.position.set(CAR_PARK, CAR_Y + bounce, CAR_Z);
-      carGroup.rotation.z = settle;
+    if (!S.arrived) {
+      // 戈壁继续向左滚，公园从右侧滑入并减速停在车旁；中间不闪白
+      const u = clamp01(S.modeT / ARRIVE_T);
+      const c = ARRIVE_V0 * ARRIVE_T / S.arriveW;
+      const pr = arriveCurve(u, c);
+      const scrollS = S.arriveW * pr.p;
+      const offset = Math.max(0, S.arriveW - scrollS);
+      const speed = (S.arriveW / ARRIVE_T) * Math.max(0, pr.dp);
+      applyParkOffset(offset);
+      // 标题大字跟着戈壁世界一起向左滚出画面
+      mapExt.titleGroup.position.x = TITLE_CAM.x - scrollS;
+      mapExt.updateTitle(S.t, dt, speed);
+      carDriveVisual(dt, speed, Math.min(1, speed / 4), speed > 0.35);
+      setCam(TITLE_CAM);
+      idleInCar("open");
+      liang.head.rotation.x = Math.sin(S.t * 1.7) * 0.02;
+      glint.scale.setScalar(0.001);
+      gateSet.update(S.t);
+      if (u >= 1) {
+        S.arrived = true;
+        S.settleT = 0;
+        S.shake = 0.45;
+        applyParkOffset(0);
+        mapExt.setGobiVisible(false);
+        mapExt.setTitleVisible(false);
+        mapExt.setGobiClipX(null);
+        audio.sfx("stun");
+        for (let i = 0; i < 5; i++) spawnPuff(CAR_PARK - 1.2 + i * 0.4, CAR_Y + 0.08, CAR_Z + 0.55, (i - 2) * 0.3, 0.35, 0.2, 0.11, 0xf1ead8);
+      }
+      return;
     }
+    // 停在门口：车身回弹 + 镜头余震，然后大肥鱼下车
+    S.settleT += dt;
+    const settle = 0.05 * Math.exp(-S.settleT * 5.5) * Math.sin(S.settleT * 19);
+    const bounce = 1.8 * Math.exp(-S.settleT * 6.5) * Math.sin(S.settleT * 21);
+    carGroup.position.set(CAR_PARK, CAR_Y + bounce, CAR_Z);
+    carGroup.rotation.z = settle;
     const sh = S.shake;
     setCam({
       x: TITLE_CAM.x + (sh ? Math.sin(S.t * 61) * 0.05 * sh : 0),
@@ -377,7 +414,7 @@ export function initMapIntro(world, ctx) {
     idleInCar("open");
     liang.head.rotation.x = Math.sin(S.t * 1.6) * 0.012;
     gateSet.update(S.t);
-    if (S.modeT >= 0.62) startHop();
+    if (S.settleT >= SETTLE_T) startHop();
   }
 
   function updateHop(dt) {
@@ -442,9 +479,9 @@ export function initMapIntro(world, ctx) {
         }
       }
     }
-    // 大肥鱼往游戏平面（z=0）迈半步并站定，面向右侧公园
+    // 大肥鱼往游戏平面（z=0.2，可行走带中线）迈半步并站定，面向右侧公园
     const settleK = smooth(t / 0.55);
-    const zz = lerp(LAND.z, 0, settleK);
+    const zz = lerp(LAND.z, 0.2, settleK);
     const hop = Math.sin(Math.PI * settleK) * 0.14;
     playerCh.root.position.set(LAND.x, LAND.y + hop, zz);
     playerCh.yaw.rotation.y = Math.PI / 2 - 0.36;

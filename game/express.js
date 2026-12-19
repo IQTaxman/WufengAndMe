@@ -18,17 +18,29 @@ export const STYLES = {
     ghost: 0x9fdcff,
     words: { hit: ["啪!", "啪叽!", "BONK!", "啵!", "啪叽!"], heavy: ["转圈圈!", "啪叽!", "咕噜噜!", "大象风车!"], ko: ["飞咯!", "好耶!", "三连击!", "上太空咯!"] }
   },
-  gemini_s: {
+  gemini: {
     bounce: 1.16, squish: 1.12, weight: 0.86, energy: 1.26, spin: 1.22,
     tailK: 46, tailD: 7.2, hairK: 34, hairD: 6.4,
-    ghost: 0xffb3e6,
+    ghost: 0xff8ad4,
     words: { hit: ["啪!", "哎呀!", "啵!", "BONK!"], heavy: ["咕噜噜!", "转圈圈!"], ko: ["呀啊!", "飞咯!", "救命呀!"] }
   },
-  sol: {
-    bounce: 0.9, squish: 0.88, weight: 1.14, energy: 0.9, spin: 0.85,
-    tailK: 48, tailD: 7.8, hairK: 32, hairD: 6.2,
-    ghost: 0xa9f2cd,
-    words: { hit: ["啪!", "唔!", "BONK!", "啵!"], heavy: ["啪叽!", "咕噜噜!"], ko: ["呜哇!", "飞咯!", "转晕了…"] }
+  doubao: {
+    bounce: 1.05, squish: 1.16, weight: 1.02, energy: 0.95, spin: 1.0,
+    tailK: 50, tailD: 8.0, hairK: 38, hairD: 6.8,
+    ghost: 0xffc2a8,
+    words: { hit: ["唔?", "哎哟!", "啵!", "别打我…"], heavy: ["咕噜噜!", "晕乎乎!"], ko: ["呜哇!", "我的零食…", "飞咯!"] }
+  },
+  glm: {
+    bounce: 0.92, squish: 0.94, weight: 1.08, energy: 0.82, spin: 0.92,
+    tailK: 48, tailD: 8.2, hairK: 36, hairD: 7.4,
+    ghost: 0xc9d2ff,
+    words: { hit: ["唔…?", "谁啊…", "嗷!", "吵醒我…"], heavy: ["咕噜噜!", "还没睡醒…"], ko: ["呼…飞起来了…", "再睡五分钟…"] }
+  },
+  ernie: {
+    bounce: 1.22, squish: 1.1, weight: 0.72, energy: 1.18, spin: 1.15,
+    tailK: 52, tailD: 7.4, hairK: 40, hairD: 6.6,
+    ghost: 0x9fc6ff,
+    words: { hit: ["哎呀!", "啪!", "别揍我!", "啵!"], heavy: ["咕噜噜!", "飞咯!"], ko: ["我还在轮椅上啊!", "飞咯!", "啪叽!"] }
   }
 };
 

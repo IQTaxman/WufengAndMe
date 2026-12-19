@@ -86,15 +86,15 @@ export function createWorld(mount) {
 
   // 体素草皮：0.5 米一格、微弱明暗变化
   const turfCols = [0xb4e9c8, 0xaee5c2, 0xa9e0bc, 0xb0e7c5, 0xa6dcb9];
-  for (let ix = -6; ix <= 12; ix++) {
-    for (let iz = -12; iz <= 4; iz++) {
+  for (let ix = -6; ix <= 14; ix++) {
+    for (let iz = -12; iz <= 6; iz++) {
       const c = turfCols[((ix * 73 + iz * 131 + 700) % 5 + 5) % 5];
       put(ix * 0.5, 0.015, iz * 0.5 - 0.08, 0.49, 0.03, 0.49, c);
     }
   }
-  // 沙色小路：0.45 米一格
-  for (let ix = -7; ix <= 7; ix++) {
-    put(ix * 0.45, 0.04, 0.32, 0.43, 0.08, 1.16, ix % 2 ? 0xffe2b6 : 0xffe9c4);
+  // 沙色小路：0.45 米一格（加宽到 2 米可行走带，一直通到 1B 入口，可上下走位）
+  for (let ix = -7; ix <= 12; ix++) {
+    put(ix * 0.45, 0.04, 0.18, 0.43, 0.08, 2.08, ix % 2 ? 0xffe2b6 : 0xffe9c4);
   }
   // 水洼（小块蓝色方块拼成）
   [[-0.26, -0.12], [0, -0.12], [0.26, -0.12], [-0.26, 0.12], [0, 0.12], [0.26, 0.12]].forEach(function (o, i) {
@@ -156,11 +156,11 @@ export function createWorld(mount) {
   // 小花
   const petalCols = [0xffb7d0, 0xffe28a, 0xa9dcff, 0xf0c8ff, 0xffffff];
   function flower(x, z, c) {
-    put(x, 0.05, z, 0.028, 0.1, 0.028, 0x7fcf9c);
-    put(x + 0.04, 0.035, z, 0.04, 0.03, 0.04, 0x86d8a4);
-    put(x, 0.115, z, 0.032, 0.028, 0.032, 0xffd75e);
+    put(x, 0.085, z, 0.028, 0.11, 0.028, 0x7fcf9c);
+    put(x + 0.04, 0.07, z, 0.04, 0.032, 0.04, 0x86d8a4);
+    put(x, 0.165, z, 0.032, 0.03, 0.032, 0xffd75e);
     [[0.045, 0], [-0.045, 0], [0, 0.045], [0, -0.045]].forEach(function (o) {
-      put(x + o[0], 0.115, z + o[1], 0.042, 0.028, 0.042, c);
+      put(x + o[0], 0.165, z + o[1], 0.042, 0.03, 0.042, c);
     });
   }
   [[-2.8, 0.85], [-1.1, 1.35], [-0.35, 0.75], [0.55, 1.28], [1.3, 0.8], [2.55, 0.95], [-2.5, -0.55], [-0.9, -1.35], [1.35, -1.5], [2.9, -0.6], [-1.55, -0.6], [0.2, -0.95]].forEach(function (f, i) {
@@ -259,7 +259,7 @@ export function createWorld(mount) {
     b2.rotation.z = Math.PI / 2;
     g.add(b2);
     g.position.set(x, 0.08 + s / 2, z);
-    scene.add(g);
+    parkGroup.add(g);
     return { grp: g, x: x, z: z, s: s, baseY: 0.08 + s / 2, alive: true, respawn: 0, popT: -1 };
   }
   makeCrate(2.32, 0.52, 0.34);
@@ -316,11 +316,12 @@ export function createWorld(mount) {
       }
     }
   }
-  function hitCrates(xm, radius, dir, power) {
+  function hitCrates(xm, radius, dir, power, zm, zRadius) {
     let hits = 0;
     for (let i = 0; i < crates.length; i++) {
       const c = crates[i];
       if (!c.alive) continue;
+      if (zm != null && Math.abs(c.z - zm) > (zRadius || 0.62)) continue;
       if (Math.abs(c.x + (dir || 0) * 0.06 - xm) > radius) continue;
       c.alive = false; c.respawn = 4.2; c.grp.visible = false;
       spawnDebris(c.x, c.baseY + 0.05, c.z, "wood", 11);
